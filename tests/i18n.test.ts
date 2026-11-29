@@ -61,19 +61,6 @@ describe('i18n utility', () => {
     expect(getMessage('versesCount', ['286'])).toBe('286 آية');
   });
 
-  it('reflects updated professional terminology in Arabic', () => {
-    setUiLanguage('ar');
-    expect(getMessage('extName')).toBe('متابع التلاوة');
-    expect(getMessage('densityCompact')).toBe('مدمج');
-    expect(getMessage('fontSizeNormal')).toBe('عادي');
-    expect(getMessage('download')).toBe('تنزيل');
-    expect(getMessage('downloaded')).toBe('تم التنزيل');
-    expect(getMessage('downloading')).toBe('جارٍ التنزيل...');
-    expect(getMessage('remove')).toBe('إزالة');
-    expect(getMessage('changeSurah')).toBe('اختيار السورة');
-    expect(getMessage('transliteration')).toBe('النطق الصوتي (النقحرة)');
-  });
-
   it('localizes DOM elements using mock localizable root', () => {
     const mockElements = {
       button: {

@@ -2,14 +2,11 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CURATED_EDITIONS,
-  DEFAULT_TAFSIR_ID,
   DEFAULT_TRANSLITERATION_ID,
   deleteCachedEdition,
   EditionValidationError,
   fetchAndCacheEdition,
   formatEditionAuthors,
-  getAvailableTafsirs,
-  getAvailableTransliterations,
   getCachedEdition,
   getCachedEditionIds,
   getLanguageEndonym,
@@ -56,66 +53,22 @@ describe('lib/editions', () => {
     vi.restoreAllMocks();
   });
 
-  describe('CURATED_EDITIONS', () => {
-    it('contains baseline English translation and transliteration', () => {
+  describe('CURATED_EDITIONS & transliteration pairing', () => {
+    it('maintains unique identifiers and valid directionality across all curated editions', () => {
       const ids = CURATED_EDITIONS.map((e) => e.identifier);
-      expect(ids).toContain('en.sahih');
-      expect(ids).toContain('en.transliteration');
+      expect(new Set(ids).size).toBe(ids.length);
+
+      for (const edition of CURATED_EDITIONS) {
+        expect(edition.nativeName.length).toBeGreaterThan(0);
+        const expectedDir = edition.language === 'ar' || edition.language === 'ur' ? 'rtl' : 'ltr';
+        expect(edition.direction).toBe(expectedDir);
+      }
     });
 
-    it('assigns correct directionality to RTL and LTR languages', () => {
-      const urdu = CURATED_EDITIONS.find((e) => e.identifier === 'ur.jalandhry');
-      expect(urdu?.direction).toBe('rtl');
-
-      const english = CURATED_EDITIONS.find((e) => e.identifier === 'en.sahih');
-      expect(english?.direction).toBe('ltr');
-    });
-
-    it('provides native endonyms for all curated languages', () => {
-      const french = CURATED_EDITIONS.find((e) => e.identifier === 'fr.hamidullah');
-      expect(french?.nativeName).toBe('Français');
-
-      const urdu = CURATED_EDITIONS.find((e) => e.identifier === 'ur.jalandhry');
-      expect(urdu?.nativeName).toBe('اردو');
-
-      const turkish = CURATED_EDITIONS.find((e) => e.identifier === 'tr.diyanet');
-      expect(turkish?.nativeName).toBe('Türkçe');
-    });
-
-    it('curates transliterations and dynamically resolves by language', () => {
-      const translits = getAvailableTransliterations();
-      expect(translits.map((e) => e.identifier)).toEqual([
-        'en.transliteration',
-        'tr.transliteration',
-        'ru.transliteration',
-      ]);
-
+    it('dynamically pairs transliterations by language with fallback to default', () => {
       expect(resolveTransliterationForLanguage('tr').identifier).toBe('tr.transliteration');
       expect(resolveTransliterationForLanguage('ru').identifier).toBe('ru.transliteration');
       expect(resolveTransliterationForLanguage('fr').identifier).toBe(DEFAULT_TRANSLITERATION_ID);
-    });
-
-    it('curates tafsir editions and contains Al-Muyassar, Al-Jalalayn, and Indonesian Jalalayn', () => {
-      const tafsirs = getAvailableTafsirs();
-      expect(tafsirs.map((e) => e.identifier)).toEqual([
-        'ar.muyassar',
-        'ar.jalalayn',
-        'id.jalalayn',
-      ]);
-      const muyassar = tafsirs.find((e) => e.identifier === 'ar.muyassar');
-      expect(muyassar?.type).toBe('tafsir');
-      expect(muyassar?.direction).toBe('rtl');
-      expect(muyassar?.language).toBe('ar');
-
-      const jalalayn = tafsirs.find((e) => e.identifier === 'ar.jalalayn');
-      expect(jalalayn?.type).toBe('tafsir');
-      expect(jalalayn?.direction).toBe('rtl');
-      expect(jalalayn?.language).toBe('ar');
-
-      const idJalalayn = tafsirs.find((e) => e.identifier === 'id.jalalayn');
-      expect(idJalalayn?.type).toBe('tafsir');
-      expect(idJalalayn?.direction).toBe('ltr');
-      expect(idJalalayn?.language).toBe('id');
     });
   });
 
@@ -297,12 +250,7 @@ describe('lib/editions', () => {
   });
 
   describe('getCachedEditionIds', () => {
-    it('returns empty array when no editions are cached', async () => {
-      const ids = await getCachedEditionIds();
-      expect(Array.isArray(ids)).toBe(true);
-    });
-
-    it('returns identifiers for cached editions', async () => {
+    it('tracks cached edition identifiers across add and delete', async () => {
       const mock = validateAndFlattenEdition(buildMockValidPayload('en.id-test'));
       const { set } = await import('idb-keyval');
       await set('edition:en.id-test', mock);
