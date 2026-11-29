@@ -1951,6 +1951,50 @@ function getLayerLabel(layer: CardLayer): string {
   }
 }
 
+function isLayerActive(layer: CardLayer): boolean {
+  switch (layer) {
+    case 'arabic':
+      return currentUserPreferences.showArabic ?? true;
+    case 'transliteration':
+      return currentUserPreferences.showTransliteration;
+    case 'translation':
+      return Boolean(currentUserPreferences.activeTranslationId);
+    case 'tafsir':
+      return Boolean(currentUserPreferences.showTafsir && currentUserPreferences.activeTafsirId);
+  }
+}
+
+async function applyLayerOrder(
+  nextOrder: CardLayer[],
+  focusTarget?: { layer: CardLayer; dir: 'up' | 'down' },
+): Promise<void> {
+  const normalized = normalizeLayerOrder(nextOrder);
+  currentUserPreferences = {
+    ...currentUserPreferences,
+    layerOrder: normalized,
+  };
+
+  renderLayerOrderList();
+  if (focusTarget && layerOrderListEl) {
+    const movedRow = layerOrderListEl.querySelector<HTMLElement>(
+      `.layer-order-item[data-layer="${focusTarget.layer}"]`,
+    );
+    const preferredBtn = movedRow?.querySelector<HTMLButtonElement>(
+      `button[data-dir="${focusTarget.dir}"]`,
+    );
+    const fallbackBtn = movedRow?.querySelector<HTMLButtonElement>(
+      `button[data-dir="${focusTarget.dir === 'up' ? 'down' : 'up'}"]`,
+    );
+    if (preferredBtn && !preferredBtn.disabled) {
+      preferredBtn.focus();
+    } else if (fallbackBtn && !fallbackBtn.disabled) {
+      fallbackBtn.focus();
+    }
+  }
+  renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
+  await userPreferencesItem.setValue(currentUserPreferences);
+}
+
 async function moveLayer(index: number, delta: -1 | 1): Promise<void> {
   const order = normalizeLayerOrder(currentUserPreferences.layerOrder);
   const targetIndex = index + delta;
@@ -1963,24 +2007,107 @@ async function moveLayer(index: number, delta: -1 | 1): Promise<void> {
   order[index] = targetItem;
   order[targetIndex] = currentItem;
 
-  currentUserPreferences = {
-    ...currentUserPreferences,
-    layerOrder: order,
-  };
-
-  renderLayerOrderList();
-  renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-  await userPreferencesItem.setValue(currentUserPreferences);
+  await applyLayerOrder(order, {
+    layer: currentItem,
+    dir: delta === -1 ? 'up' : 'down',
+  });
 }
 
 async function onResetLayerOrder(): Promise<void> {
-  currentUserPreferences = {
-    ...currentUserPreferences,
-    layerOrder: [...DEFAULT_LAYER_ORDER],
+  await applyLayerOrder([...DEFAULT_LAYER_ORDER]);
+}
+
+function syncLayerOrderRowNumbers(): void {
+  if (!layerOrderListEl) return;
+  const rows = layerOrderListEl.querySelectorAll<HTMLElement>('.layer-order-item');
+  rows.forEach((row, idx) => {
+    const stepEl = row.querySelector<HTMLElement>('.layer-order-item__step');
+    if (stepEl) stepEl.textContent = String(idx + 1);
+  });
+}
+
+function attachLayerDragHandlers(row: HTMLElement): void {
+  let pointerId: number | null = null;
+  let startY = 0;
+
+  const finishDrag = (e: PointerEvent) => {
+    if (pointerId === null || e.pointerId !== pointerId) return;
+    pointerId = null;
+
+    try {
+      row.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    row.classList.remove('layer-order-item--dragging');
+    row.style.transform = '';
+    layerOrderListEl?.classList.remove('layer-order-list--dragging');
+
+    if (!layerOrderListEl) return;
+    const domOrder = Array.from(layerOrderListEl.querySelectorAll<HTMLElement>('.layer-order-item'))
+      .map((el) => el.dataset.layer as CardLayer | undefined)
+      .filter((layer): layer is CardLayer => Boolean(layer));
+
+    const prevOrder = normalizeLayerOrder(currentUserPreferences.layerOrder);
+    const nextOrder = normalizeLayerOrder(domOrder);
+    const changed = nextOrder.some((layer, idx) => layer !== prevOrder[idx]);
+    if (changed) {
+      void applyLayerOrder(nextOrder);
+    }
   };
-  renderLayerOrderList();
-  renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-  await userPreferencesItem.setValue(currentUserPreferences);
+
+  row.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+
+    pointerId = e.pointerId;
+    startY = e.clientY;
+    try {
+      row.setPointerCapture(e.pointerId);
+    } catch {}
+    row.classList.add('layer-order-item--dragging');
+    layerOrderListEl?.classList.add('layer-order-list--dragging');
+    e.preventDefault();
+  });
+
+  row.addEventListener('pointermove', (e: PointerEvent) => {
+    if (pointerId === null || e.pointerId !== pointerId || !layerOrderListEl) return;
+
+    const dy = e.clientY - startY;
+    row.style.transform = `translateY(${dy}px)`;
+
+    const rowRect = row.getBoundingClientRect();
+    const rowMidY = rowRect.top + rowRect.height / 2;
+
+    const prev = row.previousElementSibling as HTMLElement | null;
+    if (prev) {
+      const prevRect = prev.getBoundingClientRect();
+      if (rowMidY < prevRect.top + prevRect.height / 2) {
+        const beforeTop = row.offsetTop;
+        layerOrderListEl.insertBefore(row, prev);
+        const afterTop = row.offsetTop;
+        startY += afterTop - beforeTop;
+        row.style.transform = `translateY(${e.clientY - startY}px)`;
+        syncLayerOrderRowNumbers();
+        return;
+      }
+    }
+
+    const next = row.nextElementSibling as HTMLElement | null;
+    if (next) {
+      const nextRect = next.getBoundingClientRect();
+      if (rowMidY > nextRect.top + nextRect.height / 2) {
+        const beforeTop = row.offsetTop;
+        layerOrderListEl.insertBefore(next, row);
+        const afterTop = row.offsetTop;
+        startY += afterTop - beforeTop;
+        row.style.transform = `translateY(${e.clientY - startY}px)`;
+        syncLayerOrderRowNumbers();
+      }
+    }
+  });
+
+  row.addEventListener('pointerup', finishDrag);
+  row.addEventListener('pointercancel', finishDrag);
 }
 
 function renderLayerOrderList(): void {
@@ -1996,9 +2123,24 @@ function renderLayerOrderList(): void {
   order.forEach((layer, idx) => {
     const row = document.createElement('li');
     row.className = 'layer-order-item';
+    row.dataset.layer = layer;
 
     const lead = document.createElement('div');
     lead.className = 'layer-order-item__lead';
+
+    const grip = document.createElement('span');
+    grip.className = 'layer-order-item__grip';
+    grip.setAttribute('aria-hidden', 'true');
+    grip.innerHTML = `
+      <svg viewBox="0 0 12 16" width="10" height="14" fill="currentColor" aria-hidden="true">
+        <circle cx="3.5" cy="3.5" r="1.2"/>
+        <circle cx="8.5" cy="3.5" r="1.2"/>
+        <circle cx="3.5" cy="8" r="1.2"/>
+        <circle cx="8.5" cy="8" r="1.2"/>
+        <circle cx="3.5" cy="12.5" r="1.2"/>
+        <circle cx="8.5" cy="12.5" r="1.2"/>
+      </svg>
+    `;
 
     const step = document.createElement('span');
     step.className = 'layer-order-item__step';
@@ -2009,8 +2151,16 @@ function renderLayerOrderList(): void {
     const labelText = getLayerLabel(layer);
     name.textContent = labelText;
 
+    const statusDot = document.createElement('span');
+    statusDot.className = isLayerActive(layer)
+      ? 'layer-order-item__dot layer-order-item__dot--active'
+      : 'layer-order-item__dot';
+    statusDot.setAttribute('aria-hidden', 'true');
+
+    lead.appendChild(grip);
     lead.appendChild(step);
     lead.appendChild(name);
+    lead.appendChild(statusDot);
 
     const actions = document.createElement('div');
     actions.className = 'layer-order-item__actions';
@@ -2018,6 +2168,7 @@ function renderLayerOrderList(): void {
     const upBtn = document.createElement('button');
     upBtn.type = 'button';
     upBtn.className = 'layer-order-btn';
+    upBtn.dataset.dir = 'up';
     upBtn.disabled = idx === 0;
     const upLabel = getMessage('moveLayerUp', [labelText]) || `Move ${labelText} up`;
     upBtn.title = upLabel;
@@ -2034,6 +2185,7 @@ function renderLayerOrderList(): void {
     const downBtn = document.createElement('button');
     downBtn.type = 'button';
     downBtn.className = 'layer-order-btn';
+    downBtn.dataset.dir = 'down';
     downBtn.disabled = idx === order.length - 1;
     const downLabel = getMessage('moveLayerDown', [labelText]) || `Move ${labelText} down`;
     downBtn.title = downLabel;
@@ -2052,6 +2204,7 @@ function renderLayerOrderList(): void {
 
     row.appendChild(lead);
     row.appendChild(actions);
+    attachLayerDragHandlers(row);
     layerOrderListEl?.appendChild(row);
   });
 }

@@ -344,7 +344,7 @@
     "description": "Arabic language option"
   },
   "translitShort": {
-    "message": "Translit",
+    "message": "Transliteration",
     "description": "Short toolbar pill label for phonetic transliteration"
   },
   "layerOrder": {
@@ -352,7 +352,7 @@
     "description": "Label for customizing the top-to-bottom order of elements in a verse card"
   },
   "layerOrderHint": {
-    "message": "Reorder how elements appear inside each verse card",
+    "message": "Drag to reorder how elements appear inside each verse card",
     "description": "Helper text for verse card order"
   },
   "resetOrder": {
