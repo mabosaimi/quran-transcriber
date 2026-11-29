@@ -8,7 +8,12 @@ export default defineConfig({
     permissions: ['tabCapture', 'offscreen', 'storage', 'activeTab', 'sidePanel'],
     host_permissions: ['https://api.alquran.cloud/*'],
     minimum_chrome_version: '116',
-    action: {},
+    action: {
+      default_icon: {
+        16: 'icon/16.png',
+        32: 'icon/32.png',
+      },
+    },
     commands: {
       'toggle-capture': {
         suggested_key: {

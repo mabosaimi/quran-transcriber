@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -35,13 +37,21 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint and format check (Biome)
-        run: pnpm exec biome check
+        run: pnpm check
 
       - name: Type check (TypeScript)
-        run: pnpm exec tsc --noEmit
+        run: pnpm typecheck
 
       - name: Run unit tests (Vitest)
         run: pnpm test
 
-      - name: Build extension (WXT)
-        run: pnpm run build
+      - name: Build and package extension (WXT)
+        run: pnpm zip
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quran-transcriber-chrome-mv3
+          path: .output/*-chrome.zip
+          retention-days: 7
+          if-no-files-found: error
