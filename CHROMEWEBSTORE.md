@@ -1,75 +1,53 @@
-# Chrome Web Store Listing & Compliance Guide
+# Chrome Web Store Listing & Compliance
 
-Single source of truth for the Chrome Web Store submission, listing metadata, plain-English permission justifications, and privacy disclosures for **Quran Transcriber**.
+Metadata, store copy, permission justifications, and privacy disclosures for **Quran Transcriber**.
 
----
+## 1. Listing Metadata
 
-## 1. Store Listing Metadata
-
-| Field | Value | Constraints |
+| Field | Value | Limit |
 |---|---|---|
-| **Name** | Quran Transcriber | Max 45 characters |
-| **Short Description** | Follow along with Quran recitations in real time via tab audio recognition, with translations and transliteration. | Max 132 characters (currently 115 chars) |
-| **Primary Category** | Productivity | Chrome Web Store standard category |
-| **Secondary Category** | Accessibility | Optional secondary category |
-| **Default Language** | English (en) | Supported: English (`en`), Arabic (`ar`) |
+| **Name** | Quran Transcriber | Max 45 chars |
+| **Short Description** | Follow along with Quran recitations in real time via tab audio recognition, with translations, transliteration, and Tafsir. | 123 / 132 chars |
+| **Primary Category** | Productivity | — |
+| **Secondary Category** | Accessibility | — |
+| **Languages** | English (`en`), Arabic (`ar`) | — |
 
----
+## 2. Store Description
 
-## 2. Detailed Store Description
-
-```markdown
-Follow along with Quran recitations effortlessly. Quran Transcriber listens to any Quran recitation playing in your browser tabs-whether on YouTube, Quran.com, or streaming audio-and synchronizes the recited verse in real time in your Chrome side panel.
+```text
+Follow along with Quran recitations playing in any Chrome tab — YouTube, Quran.com, or streaming audio — right in your browser side panel.
 
 KEY FEATURES:
-• Real-Time Recitation Tracking: Captures audio from your active tab and matches recited verses instantly with sub-millisecond local search.
-• Preserved Tab Audio: Tab audio remains completely audible through the Web Audio API without latency, feedback, or echo.
-• Multilingual Translations: Choose from curated translations across 8 languages, displayed in their authentic native scripts:
-  - Arabic (العربية)
-  - English (Saheeh International)
-  - French (Français - Muhammad Hamidullah)
-  - Urdu (اردو - Fateh Muhammad Jalandhry)
-  - Indonesian (Bahasa Indonesia - Kemenag)
-  - Turkish (Türkçe - Diyanet İşleri)
-  - German (Deutsch - Bubenheim & Elyas)
-  - Spanish (Español - Julio Cortes)
-  - Russian (Русский - Elmir Kuliev)
-• English Transliteration: Display phonetic Latin transliteration to assist non-Arabic readers with pronunciation.
-• Flexible Display Layouts: Easily customize your view to show Arabic only, translation only, or both together with transliteration.
-• Offline-First Design: Download translations once for offline use. Once saved, verse matching and reading require zero internet connection.
-• Authentic Mushaf Typography: Rendered using the bundled Uthmanic font with traditional ayah glyph markers and Sajdah prostration badges.
+• Live Recitation Tracking: Listens to your active tab and highlights each recited verse in real time with smooth auto-scrolling, while keeping tab audio completely audible.
+• Full Surah Reader: Browse all 114 Surahs with search, Meccan/Medinan filters, direct Ayah jump (e.g. 18:10), and a Follow Reciter button whenever you scroll away.
+• Translations, Transliteration & Tafsir:
+  - 8 translations: English (Saheeh International), Français, اردو, Bahasa Indonesia, Türkçe, Deutsch, Español, Русский
+  - 3 transliterations: English, Türkçe, Русский (auto-paired with your translation language)
+  - 3 concise Tafsirs: Al-Muyassar, Al-Jalalayn, and Indonesian Jalalayn, plus links to Quran.com
+• Customizable Reading View: System, Light, Dark, and Sepia themes; English and Arabic UI; adjustable text sizes; Comfortable/Compact spacing; and drag-and-drop Verse Card Order.
+• Offline-First & Authentic Script: Bundled Uthmani font with ayah markers and Sajdah badges. Download language packs once (~1.2 MB) and read offline anytime.
 
-PRIVACY & LOCAL PROCESSING:
-Quran Transcriber respects your privacy. All audio analysis and speech recognition run entirely on your local machine. No audio recordings, microphone feeds, or personal data are ever recorded, stored, or sent to external servers.
+PRIVACY:
+No accounts, tracking, or analytics. Audio is never recorded or stored, and verse matching runs locally in your browser.
 ```
 
----
+## 3. Single-Purpose Statement
 
-## 3. Single-Purpose Description
-
-> **Single Purpose**: Real-time identification and synchronized display of Quranic verses and translations from tab audio playback.
-
-The extension strictly confines its operation to capturing browser tab recitation audio upon user initiation, matching the recitation against a bundled Quran corpus, and rendering the matching verse in a side panel.
-
----
+Real-time identification and synchronized display of Quranic verses, translations, transliteration, and concise Tafsir from browser tab recitation audio.
 
 ## 4. Permission Justifications
 
-Chrome Web Store reviewers require specific, plain-English technical justifications for every declared permission:
+| Permission | Justification |
+|---|---|
+| `tabCapture` | Captures audio from the active tab via `tabCapture.getMediaStreamId()` only after the user clicks "Start Listening". |
+| `activeTab` | Grants temporary access to the active tab when invoked via the toolbar icon or `Alt+Shift+L` shortcut. |
+| `offscreen` | Runs Web Audio loopback and Chromium speech recognition in an offscreen document (`USER_MEDIA`), since MV3 service workers cannot access audio APIs. |
+| `sidePanel` | Displays the synchronized Quran reader alongside the active browser tab. |
+| `storage` | Stores reading preferences (theme, language, card order, active editions) and session listening state. |
+| `https://api.alquran.cloud/*` | Fetches public Quran translation, transliteration, and Tafsir text packs only when requested by the user. |
 
-| Permission / Host | Technical Need | User-Facing Justification |
-|---|---|---|
-| `tabCapture` | Required to obtain a stream ID via `browser.tabCapture.getMediaStreamId()` for the active tab playing Quran audio. | Used exclusively to capture the audio of the browser tab currently playing recitation, enabled only when you explicitly click "Start Listening". |
-| `offscreen` | Required to create an offscreen document (`reasons: ['USER_MEDIA']`) for Web Audio playback and speech recognition. | Service workers cannot directly process audio or run SpeechRecognition in Manifest V3. The offscreen document runs the audio analysis bridge in the background. |
-| `sidePanel` | Required to open the reading interface using `browser.sidePanel.open()`. | Displays the synchronized Quran verses, translations, and transliterations in a persistent side panel alongside the user's active browsing tab. |
-| `storage` | Required for `wxt/storage` session state and local preferences. | Saves the user's display preferences (selected translation language, transliteration toggle) and maintains the listening session state across browser tab switches. |
-| `host_permissions`<br/>`https://api.alquran.cloud/*` | Required to fetch public Quran translation editions from the AlQuran Cloud API. | Used strictly when the user chooses to download a specific translation edition (e.g. French, Urdu) for offline reading in the side panel. No other network requests are ever made. |
+## 5. Privacy Disclosure
 
----
-
-## 5. Privacy & Data Handling Disclosure
-
-- **Audio Data**: Captured tab audio is processed in real time inside the browser's local sandbox memory. Audio is **never** uploaded, recorded to disk, or transmitted to any third-party server.
-- **Personal Information**: Zero personal data, cookies, browser history, or analytics are collected or tracked.
-- **External Network Requests**: Limited exclusively to downloading translation text files from `https://api.alquran.cloud/` on explicit user request.
-- **Offline Operation**: Once translation packs are cached in local IndexedDB, the extension functions completely offline.
+- **Audio**: Processed transiently in memory via Chromium's built-in speech recognition during active listening sessions. Never recorded, saved, or sent to any extension server.
+- **Personal Data**: None collected — zero analytics, cookies, or browsing history access.
+- **Network Requests**: Strictly limited to downloading optional text packs from `https://api.alquran.cloud/` on user action. Once cached in IndexedDB, reading and verse matching work completely offline.

@@ -1,131 +1,65 @@
 # Quran Transcriber
 
-A Chrome extension (Manifest V3) that listens to Quran recitation playing in any browser tab, performs real-time speech recognition, and displays synchronized verses alongside multilingual translations in a side panel.
+A Chrome extension (Manifest V3) that listens to Quran recitation playing in any browser tab and follows along verse by verse in a side panel — with translations, transliteration, and concise Tafsir.
 
----
+![Quran Transcriber live recitation tracking demo](docs/demo.gif)
 
 ## Features
 
-- **Real-Time Recitation Tracking**: Captures tab audio via `browser.tabCapture` and synchronizes matching verses with sub-millisecond in-memory search.
-- **Audible Loopback**: Tab audio remains audible via the Web Audio API without latency or feedback.
-- **Multilingual Translations**: Curated editions across 8 languages, displayed in their native scripts:
-  - `العربية` (Original Quranic text)
-  - `English` (Saheeh International)
-  - `Français` (Muhammad Hamidullah)
-  - `اردو` (Fateh Muhammad Jalandhry, RTL)
-  - `Bahasa Indonesia` (Kemenag)
-  - `Türkçe` (Diyanet İşleri)
-  - `Deutsch` (Bubenheim & Elyas)
-  - `Español` (Julio Cortes)
-  - `Русский` (Elmir Kuliev)
-- **Phonetic Transliteration**: Latin and Cyrillic phonetic transliteration support (English, Turkish, Russian) with automatic language pairing for non-Arabic readers.
-- **BiDi-Safe End-of-Verse Numbering**: Inline ayah numbering pills mirroring traditional Quranic verse markers (`۝`), with script-aware numerals and BiDi isolation (`<bdi>`).
-- **Flexible Display Controls**: Inline toolbar to toggle Arabic (`[عربي]`), transliteration (`[Aa]`), or choose translations from a native dropdown with blank-card safety.
-- **Offline-First Storage**: Download translations once (~1.2 MB per pack) for offline use. Verse retrieval requires zero network calls.
-- **Authentic Mushaf Typography**: Bundled Uthmanic font with OpenType ligatures, ayah markers (`۝`), and Sajdah badges (`۩`).
+- **Live recitation tracking** — Captures audio from your active tab (YouTube, Quran.com, etc.) and syncs the recited verse in real time without muting or delaying playback.
+- **Full Surah reader** — Browse all 114 Surahs with instant search, Meccan/Medinan filters, direct Ayah jump (`18:10`, `البقرة ٢٥٥`), Prev/Next Surah navigation, and a **Follow Reciter** button when you scroll away.
+- **Translations, Transliteration & Tafsir** — Download packs once (~1.2 MB each) for offline use:
+  - **8 Translations**: English (Saheeh International), Français, اردو, Bahasa Indonesia, Türkçe, Deutsch, Español, Русский
+  - **3 Transliterations**: English, Türkçe, Русский (auto-paired with your translation language)
+  - **3 Concise Tafsirs**: تفسير الميسر, تفسير الجلالين, Bahasa Indonesia Jalalayn — plus direct links to Quran.com
+- **Customizable reading view** — System, Light, Dark, and Sepia themes, English & Arabic UI (instant RTL/LTR), text size scaling, Comfortable/Compact spacing, and drag-and-drop **Verse Card Order**.
+- **Authentic Mushaf typography** — Bundled Uthmani font (`UthmanTN`) with ayah markers (`۝`), Sajdah badges (`۩`), and one-click verse copy.
 
----
+## Privacy
 
-## Privacy & Local Processing
+- No accounts, analytics, or external backend servers.
+- Audio is never recorded or saved — it stays in memory while listening and uses Chromium's built-in speech recognition.
+- Verse matching runs 100% locally against the bundled Quran corpus; network requests only happen when you choose to download a pack from `api.alquran.cloud`.
 
-> **100% Local Verse Retrieval - No Tracking, No Audio Logging**
+## Install
 
-- **Zero Audio Retention**: The extension never records, stores, or uploads audio files. Audio streams exist only in temporary memory during an active listening session.
-- **Zero Extension Servers**: The extension runs entirely client-side with no analytics, telemetry, or third-party servers.
-- **Local Verse Matching**: Search and verse retrieval run 100% locally in-memory against the bundled Quran text.
-- **Browser-Native Speech**: Speech-to-text uses the browser's built-in speech recognition engine.
-- **External Requests**: Limited exclusively to downloading translation text files from `api.alquran.cloud` upon explicit user request.
+### From GitHub Releases
+1. Download the latest `quran-transcriber-*-chrome.zip` from [Releases](../../releases) and unzip it.
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 
----
+### From Source
+Requires Node.js 20+ and `pnpm`:
 
-## Architecture
-
-```mermaid
-flowchart TD
-  subgraph Tab["Browser Tab"]
-    Audio["Tab Audio Stream"]
-  end
-
-  subgraph Background["Service Worker (MV3)"]
-    SW["State Machine & Orchestrator"]
-    Storage["WXT Reactive Storage (session / local)"]
-  end
-
-  subgraph Offscreen["Offscreen Document"]
-    WA["Web Audio Loopback (AudioContext)"]
-    ASR["Blink SpeechRecognition (ar-SA)"]
-    Matcher["In-Memory Token Matcher (sub-ms)"]
-  end
-
-  subgraph SidePanel["Side Panel UI"]
-    Toolbar["Inline Display Toolbar (عربي / Aa / Select)"]
-    Card["Ayah Card & Uthmanic Text"]
-    IDB["IndexedDB Cache (idb-keyval)"]
-  end
-
-  Audio -->|tabCapture.getMediaStreamId| SW
-  SW -->|STREAM_ID| Offscreen
-  WA --> ASR
-  ASR --> Matcher
-  Matcher -->|MSG.AYAH_MATCH| SW
-  SW -->|setValue| Storage
-  Storage -.->|watch| Card
-  IDB -->|Memory Cache| Card
-  Toolbar --> Card
+```bash
+pnpm install
+pnpm build
 ```
 
-For technical specifications, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For agent directives and developer invariants, see [AGENTS.md](AGENTS.md).
+Then load `.output/chrome-mv3` via **Load unpacked** in `chrome://extensions`.
 
----
+## Usage
 
-## Tech Stack
-
-- **Framework**: [WXT](https://wxt.dev/) (Manifest V3, Vite-based)
-- **Language**: TypeScript (Strict mode)
-- **Audio & Speech**: Chromium Blink Speech Recognition + Web Audio API
-- **Storage**: IndexedDB via `idb-keyval` (translations) + `wxt/storage` (session & local preferences)
-- **Linter & Formatter**: [Biome](https://biomejs.dev/)
-- **Test Runner**: [Vitest](https://vitest.dev/) with `fake-indexeddb`
-
----
+1. Play a Quran recitation in any Chrome tab.
+2. Click the extension icon in the toolbar (or press `Alt+Shift+L`) to open the side panel.
+3. Click **Start Listening**.
 
 ## Development
 
-### Prerequisites
-- Node.js 20+
-- `pnpm` (strictly required; do not use `npm` or `node` directly)
-
-### Commands
 ```bash
-# Install dependencies
-pnpm install
-
-# Run test suite
-pnpm test
-
-# Typecheck TypeScript
-pnpm exec tsc --noEmit
-
-# Lint and format check
-pnpm exec biome check
-
-# Start development mode
-pnpm dev
-
-# Build production extension
-pnpm run build
+pnpm dev        # Start WXT dev mode
+pnpm check      # Lint & format check (Biome)
+pnpm typecheck  # TypeScript check
+pnpm test       # Unit tests (Vitest)
+pnpm build      # Production build (.output/chrome-mv3)
+pnpm zip        # Package Chrome .zip (.output/)
 ```
 
----
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the extension works under the hood, and [AGENTS.md](AGENTS.md) for dev invariants.
 
-## Acknowledgments & Data Sources
+## Credits & License
 
-- **[Tanzil Project](https://tanzil.net/)**: Verified Arabic Quran text corpus and Surah/Ayah metadata.
-- **[Al-Quran Cloud](https://alquran.cloud/) / [Islamic Network](https://islamic.network/)**: Multilingual translation and transliteration edition data.
-- **[King Fahd Glorious Quran Printing Complex (KFGQPC)](https://qurancomplex.gov.sa/)**: Authentic digital Uthmanic font (`UthmanTN`).
+- **[Tanzil Project](https://tanzil.net/)** — Quran text corpus & Surah metadata
+- **[Al-Quran Cloud](https://alquran.cloud/)** — Translation, transliteration, and Tafsir editions
+- **[King Fahd Glorious Quran Printing Complex](https://qurancomplex.gov.sa/)** — Uthmanic font (`UthmanTN`)
 
----
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE).
