@@ -4,6 +4,8 @@ A Chrome extension (Manifest V3) that listens to Quran recitation playing in any
 
 ![Quran Transcriber live recitation tracking demo](docs/demo.gif)
 
+*Recitation in demo: [Surah Ad-Duha — Mishary Rashid Alafasy](https://www.youtube.com/watch?v=U22bA-lsCX0)*
+
 ## Features
 
 - **Live recitation tracking** — Captures audio from your active tab (YouTube, Quran.com, etc.) and syncs the recited verse in real time without muting or delaying playback.

@@ -70,6 +70,7 @@ jobs:
           path: |
             .output/*-chrome.zip
             .output/SHA256SUMS.txt
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
 

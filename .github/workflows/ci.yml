@@ -53,5 +53,6 @@ jobs:
         with:
           name: quran-transcriber-chrome-mv3
           path: .output/*-chrome.zip
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: error
