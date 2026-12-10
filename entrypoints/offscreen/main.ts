@@ -35,55 +35,10 @@ let shouldReconnect = false;
 let reconnectTimerId: ReturnType<typeof setTimeout> | null = null;
 let lastReconnectTime = 0;
 let consecutiveRestarts = 0;
-
-const TRANSCRIPT_THROTTLE_MS = 200;
-let lastTranscriptSent = '';
-let lastTranscriptTime = 0;
-let throttleTimerId: ReturnType<typeof setTimeout> | null = null;
-let pendingTranscript: string | null = null;
+let consecutiveNetworkErrors = 0;
 let lastEmittedAyahIndex: number | null = null;
 
-/**
- * Dispatches the transcript to the background service worker with both leading
- * and trailing edge guarantees. This prevents session storage queue saturation
- * while ensuring the terminal speech segment is reliably emitted when speech pauses.
- */
-function sendTranscriptThrottled(transcript: string, sessionId: number): void {
-  if (sessionId !== currentSessionId || transcript === lastTranscriptSent) return;
-
-  const now = Date.now();
-  const timeSinceLast = now - lastTranscriptTime;
-
-  if (timeSinceLast >= TRANSCRIPT_THROTTLE_MS) {
-    if (throttleTimerId !== null) {
-      clearTimeout(throttleTimerId);
-      throttleTimerId = null;
-    }
-    pendingTranscript = null;
-    lastTranscriptTime = now;
-    lastTranscriptSent = transcript;
-    browser.runtime.sendMessage({ type: MSG.TRANSCRIPT, payload: transcript }).catch(() => {});
-  } else {
-    pendingTranscript = transcript;
-    if (throttleTimerId === null) {
-      const remaining = TRANSCRIPT_THROTTLE_MS - timeSinceLast;
-      throttleTimerId = setTimeout(() => {
-        throttleTimerId = null;
-        if (
-          sessionId === currentSessionId &&
-          pendingTranscript &&
-          pendingTranscript !== lastTranscriptSent
-        ) {
-          lastTranscriptTime = Date.now();
-          lastTranscriptSent = pendingTranscript;
-          const payload = pendingTranscript;
-          pendingTranscript = null;
-          browser.runtime.sendMessage({ type: MSG.TRANSCRIPT, payload }).catch(() => {});
-        }
-      }, remaining);
-    }
-  }
-}
+const MAX_CONSECUTIVE_NETWORK_ERRORS = 4;
 
 browser.runtime.onMessage.addListener((message: unknown) => {
   if (!isExtensionMessage(message)) return;
@@ -185,7 +140,7 @@ function startRecognition(sessionId: number, audioTrack?: MediaStreamTrack): voi
     browser.runtime
       .sendMessage({
         type: MSG.ERROR,
-        payload: 'SpeechRecognition API not available',
+        payload: 'SPEECH_UNAVAILABLE',
       })
       .catch(() => {});
     return;
@@ -197,7 +152,7 @@ function startRecognition(sessionId: number, audioTrack?: MediaStreamTrack): voi
     browser.runtime
       .sendMessage({
         type: MSG.ERROR,
-        payload: 'No valid audio track available for speech recognition',
+        payload: 'NO_AUDIO_TRACK',
       })
       .catch(() => {});
     return;
@@ -244,7 +199,7 @@ function startRecognition(sessionId: number, audioTrack?: MediaStreamTrack): voi
     const cleanTranscript = segments.join(' ').trim();
     if (!cleanTranscript) return;
 
-    sendTranscriptThrottled(cleanTranscript, sessionId);
+    consecutiveNetworkErrors = 0;
 
     if (matcher) {
       const match = matcher.match(cleanTranscript);
@@ -258,17 +213,36 @@ function startRecognition(sessionId: number, audioTrack?: MediaStreamTrack): voi
   recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
     if (sessionId !== currentSessionId) return;
 
-    // Ignore silence pauses and transient network reconnects; let onend handle reconnection
-    if (event.error === 'aborted' || event.error === 'no-speech' || event.error === 'network') {
+    if (event.error === 'aborted' || event.error === 'no-speech') {
+      return;
+    }
+
+    if (event.error === 'network') {
+      consecutiveNetworkErrors += 1;
+      if (consecutiveNetworkErrors < MAX_CONSECUTIVE_NETWORK_ERRORS) {
+        return;
+      }
+      shouldReconnect = false;
+      stopCapture();
+      browser.runtime
+        .sendMessage({
+          type: MSG.ERROR,
+          payload: 'SPEECH_NETWORK',
+        })
+        .catch(() => {});
       return;
     }
 
     shouldReconnect = false;
     stopCapture();
+    const errorCode =
+      event.error === 'service-not-allowed' || event.error === 'not-allowed'
+        ? 'SPEECH_SERVICE_DENIED'
+        : `Recognition error: ${event.error}`;
     browser.runtime
       .sendMessage({
         type: MSG.ERROR,
-        payload: `Recognition error: ${event.error}`,
+        payload: errorCode,
       })
       .catch(() => {});
   };
@@ -332,15 +306,8 @@ function startRecognition(sessionId: number, audioTrack?: MediaStreamTrack): voi
 function stopCapture(): void {
   currentSessionId += 1;
   shouldReconnect = false;
-
-  if (throttleTimerId !== null) {
-    clearTimeout(throttleTimerId);
-    throttleTimerId = null;
-  }
-  pendingTranscript = null;
-  lastTranscriptSent = '';
-  lastTranscriptTime = 0;
   lastEmittedAyahIndex = null;
+  consecutiveNetworkErrors = 0;
 
   if (reconnectTimerId !== null) {
     clearTimeout(reconnectTimerId);

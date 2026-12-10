@@ -42,9 +42,11 @@ import {
   type CardLayer,
   captureStateItem,
   DEFAULT_LAYER_ORDER,
+  lastSurahItem,
   type MatchedAyah,
   matchedAyahItem,
   normalizeLayerOrder,
+  normalizeSurahNumber,
   type ReadingDensity,
   transcriptItem,
   type UiLanguage,
@@ -56,6 +58,8 @@ let toggleBtn: HTMLButtonElement;
 let idleHint: HTMLElement;
 let statusEl: HTMLElement;
 let errorBanner: HTMLElement;
+let errorBannerText: HTMLElement;
+let errorBannerCloseBtn: HTMLButtonElement;
 let listeningIndicator: HTMLElement;
 
 let surahPickerTrigger: HTMLButtonElement;
@@ -130,6 +134,7 @@ let isUserFollowing = true;
 let isProgrammaticScrolling = false;
 let isToggling = false;
 let activeTabRequired = false;
+let activeErrorSpec: { key: string; subs?: string[]; rawFallback?: string } | null = null;
 
 let activeEditions = new Map<string, StoredEdition>();
 let cachedEditionIdsSet = new Set<string>();
@@ -235,6 +240,8 @@ function queryDOMElements(): boolean {
   const hint = document.getElementById('idle-hint');
   const status = document.getElementById('status');
   const error = document.getElementById('error-banner');
+  const errorText = document.getElementById('error-banner-text');
+  const errorClose = document.getElementById('error-banner-close') as HTMLButtonElement | null;
   const indicator = document.getElementById('listening-indicator');
 
   const sTrigger = document.getElementById('surah-picker-trigger') as HTMLButtonElement | null;
@@ -271,6 +278,8 @@ function queryDOMElements(): boolean {
     !hint ||
     !status ||
     !error ||
+    !errorText ||
+    !errorClose ||
     !indicator ||
     !sTrigger ||
     !sTrigNum ||
@@ -302,6 +311,8 @@ function queryDOMElements(): boolean {
   idleHint = hint;
   statusEl = status;
   errorBanner = error;
+  errorBannerText = errorText;
+  errorBannerCloseBtn = errorClose;
   listeningIndicator = indicator;
 
   surahPickerTrigger = sTrigger;
@@ -345,6 +356,7 @@ function localizeUI(): void {
   updateSurahTrigger(currentFeedSurah);
   updateUI(currentCaptureState);
   updateFollowReciterButton();
+  refreshActiveErrorBanner();
 }
 
 function updateSurahTrigger(surahNumber: number): void {
@@ -711,8 +723,9 @@ function onSurahKeyNavigation(e: KeyboardEvent): void {
 
 function selectSurahAndAyah(surahNumber: number, ayahNumber: number | null): void {
   closeSurahPicker();
-  currentFeedSurah = surahNumber;
-  updateSurahTrigger(surahNumber);
+  currentFeedSurah = normalizeSurahNumber(surahNumber);
+  void lastSurahItem.setValue(currentFeedSurah);
+  updateSurahTrigger(currentFeedSurah);
 
   if (currentCaptureState === CaptureState.CAPTURING) {
     if (currentMatchedAyah && currentMatchedAyah.surah === surahNumber && ayahNumber === null) {
@@ -1422,7 +1435,8 @@ function handleMatch(ayah: MatchedAyah | null): void {
   // Surah boundary transition
   if (ayah.surah !== currentFeedSurah) {
     if (isUserFollowing) {
-      currentFeedSurah = ayah.surah;
+      currentFeedSurah = normalizeSurahNumber(ayah.surah);
+      void lastSurahItem.setValue(currentFeedSurah);
       currentActiveAyahNumber = ayah.ayah;
       followReciterBtn.hidden = true;
       renderSurahFeed(ayah.surah, ayah.ayah, true);
@@ -1479,11 +1493,12 @@ function onFollowReciterClick(): void {
 }
 
 async function hydrateState(): Promise<void> {
-  const [state, transcript, matchedAyah, prefs] = await Promise.all([
+  const [state, transcript, matchedAyah, prefs, savedSurah] = await Promise.all([
     captureStateItem.getValue(),
     transcriptItem.getValue(),
     matchedAyahItem.getValue(),
     userPreferencesItem.getValue(),
+    lastSurahItem.getValue(),
     refreshCachedEditionIds(),
   ]);
 
@@ -1517,12 +1532,77 @@ async function hydrateState(): Promise<void> {
 
   updateToolbarControlsSync();
 
-  const initialSurah = currentMatchedAyah?.surah ?? 1;
+  const initialSurah = currentMatchedAyah?.surah ?? normalizeSurahNumber(savedSurah);
   const initialAyah = currentMatchedAyah?.ayah ?? null;
   renderSurahFeed(initialSurah, initialAyah);
 
   updateUI(state);
   handleTranscriptError(transcript ?? '');
+}
+
+function getEditionDisplayName(id: string): string {
+  const meta = CURATED_EDITIONS.find((e) => e.identifier === id);
+  return meta ? `${meta.nativeName} (${meta.name})` : id;
+}
+
+function classifyRawError(raw: string): { key: string; subs?: string[]; rawFallback?: string } {
+  const cleaned = raw.replace(/^Error:\s*/i, '').trim();
+  const lower = cleaned.toLowerCase();
+
+  if (cleaned === 'SPEECH_NETWORK') {
+    return { key: 'errorSpeechNetwork' };
+  }
+  if (cleaned === 'SPEECH_UNAVAILABLE' || lower.includes('speechrecognition api not available')) {
+    return { key: 'errorSpeechUnavailable' };
+  }
+  if (
+    cleaned === 'SPEECH_SERVICE_DENIED' ||
+    lower.includes('service-not-allowed') ||
+    lower.includes('not-allowed')
+  ) {
+    return { key: 'errorSpeechDenied' };
+  }
+  if (cleaned === 'NO_AUDIO_TRACK' || lower.includes('no audio track')) {
+    return { key: 'errorNoAudioTrack' };
+  }
+  if (
+    lower.includes('chrome://') ||
+    lower.includes('chrome web store') ||
+    lower.includes('cannot capture') ||
+    lower.includes('restricted')
+  ) {
+    return { key: 'errorTabRestricted' };
+  }
+  return { key: '', rawFallback: cleaned };
+}
+
+function refreshActiveErrorBanner(): void {
+  if (!activeErrorSpec || !errorBanner || !errorBannerText) return;
+  const text = activeErrorSpec.key
+    ? getMessage(activeErrorSpec.key, activeErrorSpec.subs)
+    : (activeErrorSpec.rawFallback ?? '');
+  if (text) {
+    errorBannerText.textContent = text;
+    errorBanner.hidden = false;
+  }
+}
+
+function showErrorSpec(spec: { key: string; subs?: string[]; rawFallback?: string }): void {
+  activeErrorSpec = spec;
+  refreshActiveErrorBanner();
+}
+
+function clearErrorBanner(clearStored = false): void {
+  activeErrorSpec = null;
+  if (errorBanner) errorBanner.hidden = true;
+  if (errorBannerText) errorBannerText.textContent = '';
+  if (clearStored) {
+    void transcriptItem.setValue('');
+  }
+}
+
+function onDismissError(): void {
+  clearErrorBanner(true);
 }
 
 async function handleToggle(): Promise<void> {
@@ -1551,6 +1631,7 @@ async function handleToggle(): Promise<void> {
         console.error('Background returned error stopping capture:', response.payload);
       }
     } else if (state === CaptureState.IDLE) {
+      clearErrorBanner(true);
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       const response = (await Promise.race([
         browser.runtime.sendMessage({
@@ -1565,12 +1646,19 @@ async function handleToggle(): Promise<void> {
       if (response?.type === MSG.ERROR) {
         console.error('Start capture failed:', response.payload);
         const errStr = response.payload.toLowerCase();
-        if (
-          errStr.includes('activetab') ||
-          errStr.includes('invoked') ||
-          errStr.includes('captured')
-        ) {
+        if (errStr.includes('activetab') || errStr.includes('invoked')) {
           activeTabRequired = true;
+        } else if (
+          errStr.includes('chrome://') ||
+          errStr.includes('chrome web store') ||
+          errStr.includes('cannot capture') ||
+          errStr.includes('cannot be captured')
+        ) {
+          activeTabRequired = false;
+          showErrorSpec({ key: 'errorTabRestricted' });
+        } else {
+          activeTabRequired = false;
+          showErrorSpec({ key: 'errorCaptureStart' });
         }
       } else {
         activeTabRequired = false;
@@ -1579,6 +1667,7 @@ async function handleToggle(): Promise<void> {
     }
   } catch (err) {
     console.error('Error toggling capture:', err);
+    showErrorSpec({ key: 'errorCaptureStart' });
   } finally {
     isToggling = false;
     const currentState = (await captureStateItem.getValue()) ?? CaptureState.IDLE;
@@ -1634,12 +1723,9 @@ function updateUI(state: CaptureStateValue): void {
 
 function handleTranscriptError(text: string): void {
   if (text.startsWith('Error:')) {
-    if (errorBanner.textContent !== text) {
-      errorBanner.textContent = text;
-    }
-    if (errorBanner.hidden !== false) errorBanner.hidden = false;
-  } else {
-    if (errorBanner.hidden !== true) errorBanner.hidden = true;
+    showErrorSpec(classifyRawError(text));
+  } else if (activeErrorSpec && !text) {
+    clearErrorBanner(false);
   }
 }
 
@@ -2339,14 +2425,6 @@ async function selectTranslation(id: string | null): Promise<void> {
     }
   }
 
-  currentUserPreferences = {
-    ...currentUserPreferences,
-    showArabic: nextShowArabic,
-    activeTranslationId: id,
-    activeTranslationIds: id ? [id] : [],
-    activeTransliterationId: nextTranslitId,
-  };
-
   if (id && !activeEditions.has(id)) {
     try {
       const edition = await getCachedEdition(id);
@@ -2355,11 +2433,24 @@ async function selectTranslation(id: string | null): Promise<void> {
       } else {
         const fetched = await fetchAndCacheEdition(id);
         activeEditions.set(id, fetched);
+        cachedEditionIdsSet.add(id);
       }
     } catch (err) {
       console.error(`Failed to load translation ${id}:`, err);
+      showErrorSpec({ key: 'errorDownloadFailed', subs: [getEditionDisplayName(id)] });
+      updateToolbarControlsSync();
+      renderSettingsSync();
+      return;
     }
   }
+
+  currentUserPreferences = {
+    ...currentUserPreferences,
+    showArabic: nextShowArabic,
+    activeTranslationId: id,
+    activeTranslationIds: id ? [id] : [],
+    activeTransliterationId: nextTranslitId,
+  };
 
   if (currentUserPreferences.showTransliteration && !activeEditions.has(nextTranslitId)) {
     try {
@@ -2374,8 +2465,8 @@ async function selectTranslation(id: string | null): Promise<void> {
 
   await userPreferencesItem.setValue(currentUserPreferences);
   renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-  await updateToolbarControls();
-  await renderSettings();
+  updateToolbarControlsSync();
+  renderSettingsSync();
 }
 
 async function downloadEdition(id: string): Promise<void> {
@@ -2410,6 +2501,7 @@ async function downloadEdition(id: string): Promise<void> {
     }
   } catch (err) {
     console.error(`Failed to download edition ${id}:`, err);
+    showErrorSpec({ key: 'errorDownloadFailed', subs: [getEditionDisplayName(id)] });
   } finally {
     downloadingEditions.delete(id);
     await refreshCachedEditionIds();
@@ -2486,6 +2578,40 @@ async function handleTransliterationToggle(enable: boolean): Promise<void> {
     }
   }
 
+  if (enable && !activeEditions.has(translitId)) {
+    const cached = await getCachedEdition(translitId);
+    if (cached) {
+      activeEditions.set(translitId, cached);
+    } else {
+      downloadingEditions.add(translitId);
+      updateToolbarControlsSync();
+      renderSettingsSync();
+
+      let succeeded = false;
+      try {
+        const downloaded = await fetchAndCacheEdition(translitId);
+        activeEditions.set(translitId, downloaded);
+        cachedEditionIdsSet.add(translitId);
+        succeeded = true;
+      } catch (err) {
+        console.error(`Failed to download transliteration edition ${translitId}:`, err);
+        showErrorSpec({ key: 'errorDownloadFailed', subs: [getEditionDisplayName(translitId)] });
+      } finally {
+        downloadingEditions.delete(translitId);
+      }
+
+      if (!succeeded) {
+        currentUserPreferences = {
+          ...currentUserPreferences,
+          showTransliteration: false,
+        };
+        updateToolbarControlsSync();
+        renderSettingsSync();
+        return;
+      }
+    }
+  }
+
   currentUserPreferences = {
     ...currentUserPreferences,
     showArabic: nextShowArabic,
@@ -2493,42 +2619,14 @@ async function handleTransliterationToggle(enable: boolean): Promise<void> {
     activeTransliterationId: translitId,
   };
 
-  if (enable && !activeEditions.has(translitId)) {
-    const cached = await getCachedEdition(translitId);
-    if (cached) {
-      activeEditions.set(translitId, cached);
-    } else {
-      downloadingEditions.add(translitId);
-      await updateToolbarControls();
-      await renderSettings();
-
-      try {
-        const downloaded = await fetchAndCacheEdition(translitId);
-        activeEditions.set(translitId, downloaded);
-      } catch (err) {
-        console.error(`Failed to download transliteration edition ${translitId}:`, err);
-      } finally {
-        downloadingEditions.delete(translitId);
-        await updateToolbarControls();
-        await renderSettings();
-      }
-    }
-  }
-
   await userPreferencesItem.setValue(currentUserPreferences);
   renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-  await updateToolbarControls();
-  await renderSettings();
+  updateToolbarControlsSync();
+  renderSettingsSync();
 }
 
 async function handleTafsirToggle(enable: boolean, targetTafsirId?: string): Promise<void> {
   const tafsirId = targetTafsirId || currentUserPreferences.activeTafsirId || DEFAULT_TAFSIR_ID;
-
-  currentUserPreferences = {
-    ...currentUserPreferences,
-    showTafsir: enable,
-    activeTafsirId: tafsirId,
-  };
 
   if (enable && !activeEditions.has(tafsirId)) {
     const cached = await getCachedEdition(tafsirId);
@@ -2536,26 +2634,40 @@ async function handleTafsirToggle(enable: boolean, targetTafsirId?: string): Pro
       activeEditions.set(tafsirId, cached);
     } else {
       downloadingEditions.add(tafsirId);
-      await updateToolbarControls();
-      await renderSettings();
+      updateToolbarControlsSync();
+      renderSettingsSync();
 
+      let succeeded = false;
       try {
         const downloaded = await fetchAndCacheEdition(tafsirId);
         activeEditions.set(tafsirId, downloaded);
+        cachedEditionIdsSet.add(tafsirId);
+        succeeded = true;
       } catch (err) {
         console.error(`Failed to download tafsir edition ${tafsirId}:`, err);
+        showErrorSpec({ key: 'errorDownloadFailed', subs: [getEditionDisplayName(tafsirId)] });
       } finally {
         downloadingEditions.delete(tafsirId);
-        await updateToolbarControls();
-        await renderSettings();
+      }
+
+      if (!succeeded) {
+        updateToolbarControlsSync();
+        renderSettingsSync();
+        return;
       }
     }
   }
 
+  currentUserPreferences = {
+    ...currentUserPreferences,
+    showTafsir: enable,
+    activeTafsirId: tafsirId,
+  };
+
   await userPreferencesItem.setValue(currentUserPreferences);
   renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-  await updateToolbarControls();
-  await renderSettings();
+  updateToolbarControlsSync();
+  renderSettingsSync();
 }
 
 async function onTafsirToggle(): Promise<void> {
@@ -2598,6 +2710,7 @@ async function init(): Promise<void> {
 
   // Attach event listeners immediately before any asynchronous boundary
   toggleBtn.addEventListener('click', handleToggle);
+  errorBannerCloseBtn.addEventListener('click', onDismissError);
   toggleArabicBtn.addEventListener('click', onArabicToggle);
   toggleTranslitBtn.addEventListener('click', onTranslitToggle);
   toggleTafsirBtn.addEventListener('click', onTafsirToggle);
@@ -2815,6 +2928,7 @@ function cleanup(): void {
   }
 
   toggleBtn?.removeEventListener('click', handleToggle);
+  errorBannerCloseBtn?.removeEventListener('click', onDismissError);
   toggleArabicBtn?.removeEventListener('click', onArabicToggle);
   toggleTranslitBtn?.removeEventListener('click', onTranslitToggle);
   toggleTafsirBtn?.removeEventListener('click', onTafsirToggle);
