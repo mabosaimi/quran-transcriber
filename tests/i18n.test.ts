@@ -8,7 +8,7 @@ import {
   setUiLanguage,
   type LocalizableRoot,
 } from '@/lib/i18n';
-import { DEFAULT_LAYER_ORDER, normalizeLayerOrder } from '@/lib/state';
+import { DEFAULT_LAYER_ORDER, normalizeLayerOrder, normalizeSurahNumber } from '@/lib/state';
 
 describe('i18n utility', () => {
   beforeEach(() => {
@@ -143,5 +143,37 @@ describe('i18n utility', () => {
       'transliteration',
       'tafsir',
     ]);
+  });
+
+  it('normalizes persisted surah numbers within 1..114 bounds', () => {
+    expect(normalizeSurahNumber(1)).toBe(1);
+    expect(normalizeSurahNumber(93)).toBe(93);
+    expect(normalizeSurahNumber(114)).toBe(114);
+    expect(normalizeSurahNumber(0)).toBe(1);
+    expect(normalizeSurahNumber(115)).toBe(1);
+    expect(normalizeSurahNumber(-5)).toBe(1);
+    expect(normalizeSurahNumber(Number.NaN)).toBe(1);
+    expect(normalizeSurahNumber(null)).toBe(1);
+    expect(normalizeSurahNumber(undefined)).toBe(1);
+  });
+
+  it('provides localized error messages in both English and Arabic', () => {
+    const errorKeys = [
+      'errorSpeechNetwork',
+      'errorSpeechUnavailable',
+      'errorSpeechDenied',
+      'errorNoAudioTrack',
+      'errorTabRestricted',
+      'errorCaptureStart',
+    ];
+    for (const lang of ['en', 'ar'] as const) {
+      setUiLanguage(lang);
+      for (const key of errorKeys) {
+        const msg = getMessage(key);
+        expect(msg).not.toBe(key);
+        expect(msg.length).toBeGreaterThan(0);
+      }
+      expect(getMessage('errorDownloadFailed', ['English'])).toContain('English');
+    }
   });
 });

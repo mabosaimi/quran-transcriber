@@ -440,6 +440,44 @@
   "editionFilterTranslit": {
     "message": "Transliteration",
     "description": "Filter tab to show only transliterations in settings"
+  },
+  "errorSpeechNetwork": {
+    "message": "Speech recognition could not connect. Check your internet connection and make sure you are using Google Chrome.",
+    "description": "Error shown when speech recognition repeatedly fails with network errors"
+  },
+  "errorSpeechUnavailable": {
+    "message": "Speech recognition is not available in this browser.",
+    "description": "Error shown when SpeechRecognition API is missing"
+  },
+  "errorSpeechDenied": {
+    "message": "Speech recognition service was blocked by the browser.",
+    "description": "Error shown when speech recognition is denied"
+  },
+  "errorNoAudioTrack": {
+    "message": "No audio stream found on the active tab. Start playback and try again.",
+    "description": "Error shown when captured tab provides no audio track"
+  },
+  "errorTabRestricted": {
+    "message": "Cannot listen to this page. Switch to a regular tab playing audio (such as YouTube) and try again.",
+    "description": "Error shown when attempting capture on a restricted chrome:// or store page"
+  },
+  "errorCaptureStart": {
+    "message": "Could not start listening. Click the extension icon on the active tab and try again.",
+    "description": "Generic fallback error when capture fails to start"
+  },
+  "errorDownloadFailed": {
+    "message": "Could not download $NAME$. Check your internet connection and try again.",
+    "description": "Error shown when an edition download fails",
+    "placeholders": {
+      "name": {
+        "content": "$1",
+        "example": "English"
+      }
+    }
+  },
+  "dismissError": {
+    "message": "Dismiss",
+    "description": "Accessible label for closing the error banner"
   }
 }
 

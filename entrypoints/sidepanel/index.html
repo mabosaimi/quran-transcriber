@@ -64,7 +64,15 @@
       </div>
 
       <main class="main">
-        <div id="error-banner" class="error-banner" hidden role="alert"></div>
+        <div id="error-banner" class="error-banner" hidden role="alert">
+          <span id="error-banner-text" class="error-banner__text"></span>
+          <button id="error-banner-close" class="error-banner__close" type="button" aria-label="Dismiss" data-i18n-aria-label="dismissError" data-i18n-title="dismissError" title="Dismiss">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
 
         <div id="listening-indicator" class="listening-banner" hidden role="status" aria-live="polite">
           <div class="listening-wave">

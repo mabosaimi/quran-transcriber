@@ -80,6 +80,17 @@ export const matchedAyahItem = storage.defineItem<MatchedAyah | null>('session:m
   fallback: null,
 });
 
+export function normalizeSurahNumber(surah?: number | null): number {
+  if (typeof surah === 'number' && Number.isInteger(surah) && surah >= 1 && surah <= 114) {
+    return surah;
+  }
+  return 1;
+}
+
+export const lastSurahItem = storage.defineItem<number>('local:lastViewedSurah', {
+  fallback: 1,
+});
+
 export const userPreferencesItem = storage.defineItem<UserEditionPreferences>(
   'local:userEditionPreferences',
   {
