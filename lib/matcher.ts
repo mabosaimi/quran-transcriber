@@ -202,14 +202,26 @@ export class QuranMatcher {
 
       for (let i = 0; i < m; i++) {
         const t = tokens[i];
-        if (t && wordSet.has(t)) {
-          const recency = 0.5 + 0.5 * ((i + 1) / m);
-          sc += (this.idfTable.get(t) ?? 1.0) * recency;
-          matchedUnique++;
-          lastPos = i;
-          if (i >= m - 4) {
-            tailHits++;
+        if (!t || !wordSet.has(t)) continue;
+
+        lastPos = i;
+
+        // Deduplicate repeated tokens in the sliding window so stutters or overlap
+        // only score once (at their most recent position).
+        let hasLaterOccurrence = false;
+        for (let next = i + 1; next < m; next++) {
+          if (tokens[next] === t) {
+            hasLaterOccurrence = true;
+            break;
           }
+        }
+        if (hasLaterOccurrence) continue;
+
+        const recency = 0.5 + 0.5 * ((i + 1) / m);
+        sc += (this.idfTable.get(t) ?? 1.0) * recency;
+        matchedUnique++;
+        if (i >= m - 4) {
+          tailHits++;
         }
       }
 
@@ -298,9 +310,26 @@ export class QuranMatcher {
     const minDiscoveryScore = this.N < 100 ? 1.5 : 3.5;
     const minSingleWordIdf = this.N < 100 ? 1.0 : 6.0;
 
+    let uniqueCount = 0;
+    let firstUniqueToken = '';
+
     for (let i = 0; i < m; i++) {
       const t = tokens[i];
       if (!t) continue;
+
+      let isDuplicate = false;
+      for (let prev = 0; prev < i; prev++) {
+        if (tokens[prev] === t) {
+          isDuplicate = true;
+          break;
+        }
+      }
+      if (isDuplicate) continue;
+
+      if (uniqueCount === 0) {
+        firstUniqueToken = t;
+      }
+      uniqueCount++;
 
       const postings = this.invertedIndex.get(t);
       if (!postings) continue;
@@ -339,14 +368,14 @@ export class QuranMatcher {
       const vLen = this.verseLengths[bestIndex] as number;
 
       // Gate 1: Single-word verse discovery (requires hapax or high-IDF word with exact match)
-      if (m === 1 && vLen === 1 && matchCount === 1) {
-        const idf = this.idfTable.get(tokens[0] ?? '') ?? 0;
+      if (uniqueCount === 1 && vLen === 1 && matchCount === 1) {
+        const idf = this.idfTable.get(firstUniqueToken) ?? 0;
         if (idf >= minSingleWordIdf) {
           result = this.commitMatch(bestIndex, bestScore, false, now);
         }
       } else if (matchCount >= 2 && bestScore >= minDiscoveryScore) {
         // Gate 2: Multi-word discovery
-        if (matchCount / m >= 0.35 || matchCount / vLen >= 0.35) {
+        if (matchCount / uniqueCount >= 0.35 || matchCount / vLen >= 0.35) {
           result = this.commitMatch(bestIndex, bestScore, false, now);
         }
       }

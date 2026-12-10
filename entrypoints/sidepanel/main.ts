@@ -28,6 +28,7 @@ import { type CaptureResponseMessage, MSG } from '@/lib/messages';
 import { normalizeArabic } from '@/lib/normalize';
 import {
   type CorpusAyah,
+  getCorpusAyah,
   getSurahVerses,
   initCorpus,
   isCorpusLoaded,
@@ -153,6 +154,7 @@ let currentUserPreferences: UserEditionPreferences = {
   layerOrder: [...DEFAULT_LAYER_ORDER],
 };
 const downloadingEditions = new Set<string>();
+let preferencesLoadSeq = 0;
 
 function withInstantLayoutChange(fn: () => void): void {
   document.documentElement.classList.add('no-transitions');
@@ -1012,14 +1014,6 @@ function buildCardBody(
       deepDiveLink.title = deepDiveTitle;
       deepDiveLink.setAttribute('aria-label', `${deepDiveTitle} (${ayah.surah}:${ayah.ayah})`);
       deepDiveLink.textContent = 'Quran.com ↗';
-      deepDiveLink.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (typeof browser !== 'undefined' && browser.tabs?.create) {
-          void browser.tabs.create({ url: targetUrl });
-        } else {
-          window.open(targetUrl, '_blank', 'noopener,noreferrer');
-        }
-      });
       labelRow.appendChild(deepDiveLink);
 
       const p = document.createElement('p');
@@ -1119,10 +1113,38 @@ function populateSurahFeedNav(navEl: HTMLElement, surahNumber: number): void {
   }
 }
 
+function onSurahFeedClick(e: MouseEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+
+  const tafsirLink = target.closest<HTMLAnchorElement>('.ayah-tafsir-link');
+  if (tafsirLink) {
+    e.preventDefault();
+    const targetUrl = tafsirLink.href;
+    if (typeof browser !== 'undefined' && browser.tabs?.create) {
+      void browser.tabs.create({ url: targetUrl });
+    } else {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
+    return;
+  }
+
+  const copyBtn = target.closest<HTMLButtonElement>('.ayah-copy-btn');
+  if (copyBtn) {
+    e.stopPropagation();
+    const ayahIndex = Number(copyBtn.dataset.ayahIndex);
+    const ayah = Number.isInteger(ayahIndex) ? getCorpusAyah(ayahIndex) : undefined;
+    if (ayah) {
+      void handleCopyAyah(ayah, copyBtn);
+    }
+  }
+}
+
 function renderSurahFeed(
   surahNumber: number,
   activeAyah: number | null,
   forceResetScroll = false,
+  updateLocaleChrome = false,
 ): void {
   const isSameSurah = surahNumber === currentFeedSurah;
   currentFeedSurah = surahNumber;
@@ -1161,13 +1183,15 @@ function renderSurahFeed(
       }
     }
 
-    const headerMeta = surahFeedEl.querySelector<HTMLElement>('.surah-feed-header__meta');
-    if (headerMeta) {
-      populateSurahFeedHeaderMeta(headerMeta, meta);
+    if (updateLocaleChrome) {
+      const headerMeta = surahFeedEl.querySelector<HTMLElement>('.surah-feed-header__meta');
+      if (headerMeta) {
+        populateSurahFeedHeaderMeta(headerMeta, meta);
+      }
     }
 
-    const sajdahText = `۩ ${getMessage('sajdahBadge') || 'Sajdah'}`;
-    const copyLabel = getMessage('copyAyah') || 'Copy verse';
+    const sajdahText = updateLocaleChrome ? `۩ ${getMessage('sajdahBadge') || 'Sajdah'}` : '';
+    const copyLabel = updateLocaleChrome ? getMessage('copyAyah') || 'Copy verse' : '';
 
     for (let i = 0; i < verses.length; i++) {
       const ayah = verses[i] as CorpusAyah;
@@ -1178,28 +1202,32 @@ function renderSurahFeed(
       if (oldBody) {
         card.replaceChild(newBody, oldBody);
       }
-      const progressSpan = card.querySelector<HTMLElement>('.ayah-card__progress');
-      if (progressSpan) {
-        progressSpan.textContent =
-          getMessage('ayahProgress', [String(ayah.ayah), String(ayah.totalAyahs)]) ||
-          `Verse ${ayah.ayah} of ${ayah.totalAyahs}`;
-      }
-      const sajdahBdi = card.querySelector<HTMLElement>('.ayah-card__sajdah-badge bdi');
-      if (sajdahBdi) {
-        sajdahBdi.textContent = sajdahText;
-      }
-      const copyBtn = card.querySelector<HTMLButtonElement>('.ayah-copy-btn');
-      if (copyBtn && !copyBtn.classList.contains('ayah-copy-btn--copied')) {
-        copyBtn.title = copyLabel;
-        copyBtn.setAttribute('aria-label', `${copyLabel} ${ayah.surah}:${ayah.ayah}`);
+      if (updateLocaleChrome) {
+        const progressSpan = card.querySelector<HTMLElement>('.ayah-card__progress');
+        if (progressSpan) {
+          progressSpan.textContent =
+            getMessage('ayahProgress', [String(ayah.ayah), String(ayah.totalAyahs)]) ||
+            `Verse ${ayah.ayah} of ${ayah.totalAyahs}`;
+        }
+        const sajdahBdi = card.querySelector<HTMLElement>('.ayah-card__sajdah-badge bdi');
+        if (sajdahBdi) {
+          sajdahBdi.textContent = sajdahText;
+        }
+        const copyBtn = card.querySelector<HTMLButtonElement>('.ayah-copy-btn');
+        if (copyBtn && !copyBtn.classList.contains('ayah-copy-btn--copied')) {
+          copyBtn.title = copyLabel;
+          copyBtn.setAttribute('aria-label', `${copyLabel} ${ayah.surah}:${ayah.ayah}`);
+        }
       }
       const isActive = activeAyah === ayah.ayah;
       card.className = isActive ? 'ayah-card ayah-card--active' : 'ayah-card ayah-card--context';
     }
 
-    const navEl = surahFeedEl.querySelector<HTMLElement>('.surah-feed-nav');
-    if (navEl) {
-      populateSurahFeedNav(navEl, surahNumber);
+    if (updateLocaleChrome) {
+      const navEl = surahFeedEl.querySelector<HTMLElement>('.surah-feed-nav');
+      if (navEl) {
+        populateSurahFeedNav(navEl, surahNumber);
+      }
     }
 
     if (isUserFollowing && activeAyah) {
@@ -1290,6 +1318,7 @@ function renderSurahFeed(
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'ayah-copy-btn';
+    copyBtn.dataset.ayahIndex = String(ayah.index);
     const copyLabel = getMessage('copyAyah') || 'Copy verse';
     copyBtn.title = copyLabel;
     copyBtn.setAttribute('aria-label', `${copyLabel} ${ayah.surah}:${ayah.ayah}`);
@@ -1299,10 +1328,6 @@ function renderSurahFeed(
         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
       </svg>
     `;
-    copyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void handleCopyAyah(ayah, copyBtn);
-    });
     badges.appendChild(copyBtn);
 
     cardHeader.appendChild(cardMeta);
@@ -1479,7 +1504,8 @@ function onFollowReciterClick(): void {
     isUserFollowing = true;
     followReciterBtn.hidden = true;
     if (currentFeedSurah !== targetSurah) {
-      currentFeedSurah = targetSurah;
+      currentFeedSurah = normalizeSurahNumber(targetSurah);
+      void lastSurahItem.setValue(currentFeedSurah);
       renderSurahFeed(currentFeedSurah, targetAyah, true);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1997,19 +2023,7 @@ function createEditionItem(edition: EditionMetadata, cachedIds: Set<string>): HT
         const isCurrentlyActive =
           currentUserPreferences.showTransliteration &&
           currentUserPreferences.activeTransliterationId === edition.identifier;
-        if (isCurrentlyActive) {
-          await handleTransliterationToggle(false);
-        } else {
-          currentUserPreferences = {
-            ...currentUserPreferences,
-            activeTransliterationId: edition.identifier,
-            showTransliteration: true,
-          };
-          await userPreferencesItem.setValue(currentUserPreferences);
-          renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-          await updateToolbarControls();
-          await renderSettings();
-        }
+        await handleTransliterationToggle(!isCurrentlyActive, edition.identifier);
       } else if (edition.type === 'tafsir') {
         const willEnable =
           !currentUserPreferences.showTafsir ||
@@ -2470,7 +2484,9 @@ async function selectTranslation(id: string | null): Promise<void> {
 }
 
 async function downloadEdition(id: string): Promise<void> {
+  if (downloadingEditions.has(id)) return;
   downloadingEditions.add(id);
+  updateToolbarControlsSync();
   renderSettingsSync();
 
   try {
@@ -2558,14 +2574,17 @@ async function removeEdition(id: string): Promise<void> {
   }
 }
 
-async function handleTransliterationToggle(enable: boolean): Promise<void> {
+async function handleTransliterationToggle(
+  enable: boolean,
+  targetTranslitId?: string,
+): Promise<void> {
   let nextShowArabic = currentUserPreferences.showArabic ?? true;
   if (!enable && !currentUserPreferences.activeTranslationId && !nextShowArabic) {
     nextShowArabic = true;
   }
 
-  let translitId = currentUserPreferences.activeTransliterationId;
-  if (enable && currentUserPreferences.activeTranslationId) {
+  let translitId = targetTranslitId || currentUserPreferences.activeTransliterationId;
+  if (!targetTranslitId && enable && currentUserPreferences.activeTranslationId) {
     const activeTransMeta = CURATED_EDITIONS.find(
       (e) => e.identifier === currentUserPreferences.activeTranslationId,
     );
@@ -2576,6 +2595,10 @@ async function handleTransliterationToggle(enable: boolean): Promise<void> {
         translitId = matching.identifier;
       }
     }
+  }
+
+  if (enable && downloadingEditions.has(translitId)) {
+    return;
   }
 
   if (enable && !activeEditions.has(translitId)) {
@@ -2627,6 +2650,10 @@ async function handleTransliterationToggle(enable: boolean): Promise<void> {
 
 async function handleTafsirToggle(enable: boolean, targetTafsirId?: string): Promise<void> {
   const tafsirId = targetTafsirId || currentUserPreferences.activeTafsirId || DEFAULT_TAFSIR_ID;
+
+  if (enable && downloadingEditions.has(tafsirId)) {
+    return;
+  }
 
   if (enable && !activeEditions.has(tafsirId)) {
     const cached = await getCachedEdition(tafsirId);
@@ -2729,6 +2756,7 @@ async function init(): Promise<void> {
   });
   window.addEventListener('keydown', onGlobalKeyDown);
 
+  surahFeedEl.addEventListener('click', onSurahFeedClick);
   surahFeedEl.addEventListener('wheel', onUserScrollGesture, { passive: true });
   surahFeedEl.addEventListener('touchstart', onUserScrollGesture, { passive: true });
   surahFeedEl.addEventListener('pointerdown', onUserScrollGesture, { passive: true });
@@ -2771,7 +2799,7 @@ async function init(): Promise<void> {
         withInstantLayoutChange(() => {
           applyAppearancePreferences();
           localizeUI();
-          renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
+          renderSurahFeed(currentFeedSurah, currentActiveAyahNumber, false, true);
           updateToolbarControlsSync();
           renderSettingsSync();
         });
@@ -2899,12 +2927,18 @@ async function init(): Promise<void> {
         localStorage.setItem('uiLanguage', prefs.uiLanguage ?? 'system');
       } catch {}
       localizeUI();
-      loadActiveEditions(currentUserPreferences).then((editions) => {
-        activeEditions = editions;
-        renderSurahFeed(currentFeedSurah, currentActiveAyahNumber);
-        updateToolbarControlsSync();
-        renderSettingsSync();
-      });
+      const loadSeq = ++preferencesLoadSeq;
+      loadActiveEditions(currentUserPreferences)
+        .then((editions) => {
+          if (loadSeq !== preferencesLoadSeq) return;
+          activeEditions = editions;
+          renderSurahFeed(currentFeedSurah, currentActiveAyahNumber, false, !isLanguageSame);
+          updateToolbarControlsSync();
+          renderSettingsSync();
+        })
+        .catch((err) => {
+          console.warn('Failed to reload active editions after preference update:', err);
+        });
     }
   });
 }
@@ -2947,6 +2981,7 @@ function cleanup(): void {
   });
   window.removeEventListener('keydown', onGlobalKeyDown);
 
+  surahFeedEl?.removeEventListener('click', onSurahFeedClick);
   surahFeedEl?.removeEventListener('wheel', onUserScrollGesture);
   surahFeedEl?.removeEventListener('touchstart', onUserScrollGesture);
   surahFeedEl?.removeEventListener('pointerdown', onUserScrollGesture);

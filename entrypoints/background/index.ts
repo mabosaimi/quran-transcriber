@@ -10,25 +10,41 @@ import {
 } from '@/lib/state';
 
 export default defineBackground(() => {
+  let creatingOffscreen: Promise<void> | null = null;
+  let activeTransition = false;
+
   // Reconcile cold-start state: if the service worker terminated or restarted while
   // in a non-idle state, verify whether an offscreen document actually exists.
   reconcileState().catch((err) => {
     console.warn('Initial state reconciliation error:', err);
   });
 
-  // Support keyboard shortcut command for toggle capture (valid user gesture for activeTab)
-  browser.commands?.onCommand?.addListener(async (command) => {
-    if (command === 'toggle-capture') {
+  // Support keyboard shortcut command for toggle capture (valid user gesture for activeTab + sidePanel)
+  browser.commands?.onCommand?.addListener((command, tab) => {
+    if (command !== 'toggle-capture') return;
+
+    // Preserve the user gesture token synchronously before any await boundary to open the side panel
+    if (tab?.windowId !== undefined) {
+      browser.sidePanel.open({ windowId: tab.windowId }).catch((err) => {
+        console.warn('Non-fatal sidePanel.open error:', err);
+      });
+    }
+
+    void (async () => {
       const currentState = await captureStateItem.getValue();
       if (currentState === CaptureState.CAPTURING) {
         await handleStopCapture();
       } else if (currentState === CaptureState.IDLE) {
-        const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-        await handleStartCapture(tab?.id).catch((err) => {
+        let targetTabId = tab?.id;
+        if (!targetTabId) {
+          const [activeTab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+          targetTabId = activeTab?.id;
+        }
+        await handleStartCapture(targetTabId).catch((err) => {
           console.warn('Command toggle capture failed:', err);
         });
       }
-    }
+    })();
   });
 
   browser.action.onClicked.addListener(async (tab) => {
@@ -116,67 +132,84 @@ export default defineBackground(() => {
 
     if (message.type === MSG.ERROR) {
       console.error('Offscreen Error:', message.payload);
-      captureStateItem.setValue(CaptureState.IDLE);
-      matchedAyahItem.setValue(null);
-      transcriptItem.setValue(`Error: ${message.payload}`);
-      updateBadge(CaptureState.IDLE);
+      void (async () => {
+        await captureStateItem.setValue(CaptureState.IDLE);
+        await activeTabIdItem.setValue(null);
+        await matchedAyahItem.setValue(null);
+        await transcriptItem.setValue(`Error: ${message.payload}`);
+        await updateBadge(CaptureState.IDLE);
+        await closeOffscreenDocument();
+      })();
       return;
     }
   });
 
   async function handleStartCapture(explicitTabId?: number): Promise<CaptureResponseMessage> {
-    let state = await captureStateItem.getValue();
-
-    if (state !== CaptureState.IDLE) {
-      const offscreenExists = await hasOffscreenDocument();
-      if (!offscreenExists) {
-        await handleStopCapture({ notifyOffscreen: false });
-        state = CaptureState.IDLE;
-      }
-    }
-
-    if (state === CaptureState.STARTING || state === CaptureState.STOPPING) {
+    if (activeTransition) {
       return { type: MSG.ERROR, payload: 'Operation in progress' };
     }
 
-    if (state === CaptureState.CAPTURING) {
-      return { type: MSG.ERROR, payload: 'Already capturing' };
-    }
-
-    await captureStateItem.setValue(CaptureState.STARTING);
-    await transcriptItem.setValue('');
-    await matchedAyahItem.setValue(null);
-
+    activeTransition = true;
     try {
-      await ensureOffscreenDocument();
+      let state = await captureStateItem.getValue();
 
-      let targetTabId = explicitTabId;
-      if (!targetTabId) {
-        const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-        targetTabId = tab?.id;
-      }
-      if (!targetTabId) {
-        const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-        targetTabId = tab?.id;
+      if (state !== CaptureState.IDLE) {
+        const offscreenExists = await hasOffscreenDocument();
+        if (!offscreenExists) {
+          await handleStopCapture({ notifyOffscreen: false });
+          state = CaptureState.IDLE;
+        }
       }
 
-      if (!targetTabId) {
-        throw new Error('No active tab found');
+      if (state === CaptureState.STARTING || state === CaptureState.STOPPING) {
+        return { type: MSG.ERROR, payload: 'Operation in progress' };
       }
 
-      const streamId = await browser.tabCapture.getMediaStreamId({ targetTabId });
+      if (state === CaptureState.CAPTURING) {
+        return { type: MSG.ERROR, payload: 'Already capturing' };
+      }
 
-      await browser.runtime.sendMessage({ type: MSG.STREAM_ID, payload: streamId });
-      await captureStateItem.setValue(CaptureState.CAPTURING);
-      await activeTabIdItem.setValue(targetTabId);
-      await updateBadge(CaptureState.CAPTURING);
-
-      return { type: MSG.CAPTURE_STARTED };
-    } catch (err) {
-      await captureStateItem.setValue(CaptureState.IDLE);
+      await captureStateItem.setValue(CaptureState.STARTING);
+      await transcriptItem.setValue('');
       await matchedAyahItem.setValue(null);
-      await updateBadge(CaptureState.IDLE);
-      throw err;
+
+      try {
+        let targetTabId = explicitTabId;
+        if (!targetTabId) {
+          const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+          targetTabId = tab?.id;
+        }
+        if (!targetTabId) {
+          const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+          targetTabId = tab?.id;
+        }
+
+        if (!targetTabId) {
+          throw new Error('No active tab found');
+        }
+
+        // Request the stream ID before creating the offscreen document so restricted or
+        // uninvoked tabs fail fast without allocating an offscreen context and corpus index.
+        const streamId = await browser.tabCapture.getMediaStreamId({ targetTabId });
+
+        await ensureOffscreenDocument();
+
+        await browser.runtime.sendMessage({ type: MSG.STREAM_ID, payload: streamId });
+        await captureStateItem.setValue(CaptureState.CAPTURING);
+        await activeTabIdItem.setValue(targetTabId);
+        await updateBadge(CaptureState.CAPTURING);
+
+        return { type: MSG.CAPTURE_STARTED };
+      } catch (err) {
+        await captureStateItem.setValue(CaptureState.IDLE);
+        await activeTabIdItem.setValue(null);
+        await matchedAyahItem.setValue(null);
+        await updateBadge(CaptureState.IDLE);
+        await closeOffscreenDocument();
+        throw err;
+      }
+    } finally {
+      activeTransition = false;
     }
   }
 
@@ -185,11 +218,19 @@ export default defineBackground(() => {
   ): Promise<CaptureResponseMessage> {
     await captureStateItem.setValue(CaptureState.STOPPING);
 
-    if (options.notifyOffscreen) {
-      // Fire-and-forget: do not await offscreen response to prevent hanging if offscreen is unresponsive
-      browser.runtime.sendMessage({ type: MSG.STOP_CAPTURE }).catch(() => {});
+    if (options.notifyOffscreen && (await hasOffscreenDocument())) {
+      // Bound wait time so an unresponsive offscreen document cannot block stop teardown
+      let timerId: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        browser.runtime.sendMessage({ type: MSG.STOP_CAPTURE }).catch(() => {}),
+        new Promise<void>((resolve) => {
+          timerId = setTimeout(resolve, 300);
+        }),
+      ]);
+      if (timerId !== undefined) clearTimeout(timerId);
     }
 
+    await closeOffscreenDocument();
     await captureStateItem.setValue(CaptureState.IDLE);
     await activeTabIdItem.setValue(null);
     await matchedAyahItem.setValue(null);
@@ -241,38 +282,64 @@ export default defineBackground(() => {
   async function ensureOffscreenDocument(): Promise<void> {
     if (await hasOffscreenDocument()) return;
 
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    let listener: ((message: unknown) => void) | undefined;
+    if (creatingOffscreen) {
+      await creatingOffscreen;
+      return;
+    }
+
+    creatingOffscreen = (async () => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let listener: ((message: unknown) => void) | undefined;
+
+      try {
+        const readyPromise = new Promise<void>((resolve, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(new Error('Offscreen document creation timed out awaiting ready signal'));
+          }, 5000);
+
+          listener = (message: unknown) => {
+            if (isExtensionMessage(message) && message.type === MSG.OFFSCREEN_READY) {
+              resolve();
+            }
+          };
+          browser.runtime.onMessage.addListener(listener);
+        });
+
+        await browser.offscreen.createDocument({
+          url: 'offscreen.html',
+          reasons: ['USER_MEDIA'],
+          justification: 'Capture tab audio for Arabic speech recognition',
+        });
+
+        await readyPromise;
+      } catch (err) {
+        if (await hasOffscreenDocument()) {
+          await browser.offscreen.closeDocument().catch(() => {});
+        }
+        throw err;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (listener) browser.runtime.onMessage.removeListener(listener);
+      }
+    })();
 
     try {
-      const readyPromise = new Promise<void>((resolve, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new Error('Offscreen document creation timed out awaiting ready signal'));
-        }, 5000);
-
-        listener = (message: unknown) => {
-          if (isExtensionMessage(message) && message.type === MSG.OFFSCREEN_READY) {
-            resolve();
-          }
-        };
-        browser.runtime.onMessage.addListener(listener);
-      });
-
-      await browser.offscreen.createDocument({
-        url: 'offscreen.html',
-        reasons: ['USER_MEDIA'],
-        justification: 'Capture tab audio for Arabic speech recognition',
-      });
-
-      await readyPromise;
-    } catch (err) {
-      if (await hasOffscreenDocument()) {
-        await browser.offscreen.closeDocument().catch(() => {});
-      }
-      throw err;
+      await creatingOffscreen;
     } finally {
-      if (timeoutId) clearTimeout(timeoutId);
-      if (listener) browser.runtime.onMessage.removeListener(listener);
+      creatingOffscreen = null;
+    }
+  }
+
+  async function closeOffscreenDocument(): Promise<void> {
+    if (creatingOffscreen) {
+      await creatingOffscreen.catch(() => {});
+    }
+    try {
+      if (await hasOffscreenDocument()) {
+        await browser.offscreen.closeDocument();
+      }
+    } catch (err) {
+      console.warn('Failed to close offscreen document:', err);
     }
   }
 });
