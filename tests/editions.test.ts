@@ -4,6 +4,7 @@ import {
   CURATED_EDITIONS,
   DEFAULT_TRANSLITERATION_ID,
   deleteCachedEdition,
+  EditionNetworkError,
   EditionValidationError,
   fetchAndCacheEdition,
   formatEditionAuthors,
@@ -227,6 +228,127 @@ describe('lib/editions', () => {
       expect(cached?.direction).toBe('rtl');
 
       await deleteCachedEdition('ur.jalandhry');
+    });
+
+    it('coalesces concurrent downloads of the same edition into a single fetch', async () => {
+      const validPayload = buildMockValidPayload('en.dedup');
+      let resolveFetch!: (value: unknown) => void;
+      const mockFetch = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          }),
+      );
+      globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+      const p1 = fetchAndCacheEdition('en.dedup');
+      const p2 = fetchAndCacheEdition('en.dedup');
+
+      // Allow both calls to pass the async IndexedDB cache check
+      await vi.waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      });
+
+      resolveFetch({
+        ok: true,
+        json: async () => validPayload,
+      });
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(r1).toEqual(r2);
+      expect(r1.identifier).toBe('en.dedup');
+
+      await deleteCachedEdition('en.dedup');
+    });
+
+    it('clears in-flight state after a failed download so a retry succeeds', async () => {
+      const validPayload = buildMockValidPayload('en.retry');
+      const mockFetch = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => validPayload,
+        });
+      globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.retry')).rejects.toThrow(EditionNetworkError);
+
+      const retried = await fetchAndCacheEdition('en.retry');
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(retried.identifier).toBe('en.retry');
+
+      await deleteCachedEdition('en.retry');
+    });
+
+    it('times out a stalled fetch request and throws EditionNetworkError', async () => {
+      const mockFetch = vi.fn((_url: string, init?: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        });
+      });
+      globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.timeout', undefined, 25)).rejects.toThrow(
+        /Timed out fetching edition en\.timeout/,
+      );
+      expect(await getCachedEdition('en.timeout')).toBeUndefined();
+    });
+
+    it('times out a stalled response body read and throws EditionNetworkError', async () => {
+      const mockFetch = vi.fn((_url: string, init?: RequestInit) => {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                reject(new DOMException('The operation was aborted.', 'AbortError'));
+              });
+            }),
+        });
+      });
+      globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.body-timeout', undefined, 25)).rejects.toThrow(
+        /Timed out reading edition en\.body-timeout/,
+      );
+      expect(await getCachedEdition('en.body-timeout')).toBeUndefined();
+    });
+
+    it('rejects immediately without fetching when caller passes an already-aborted signal', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const mockFetch = vi.fn();
+      globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.aborted', controller.signal)).rejects.toThrow(
+        EditionNetworkError,
+      );
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('throws EditionNetworkError on HTTP error or malformed JSON without caching', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+      }) as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.http-err')).rejects.toThrow(/HTTP 503/);
+      expect(await getCachedEdition('en.http-err')).toBeUndefined();
+
+      globalThis.fetch = vi.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      }) as unknown as typeof fetch;
+
+      await expect(fetchAndCacheEdition('en.bad-json')).rejects.toThrow(/Malformed JSON/);
+      expect(await getCachedEdition('en.bad-json')).toBeUndefined();
     });
   });
 

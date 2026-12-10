@@ -228,6 +228,9 @@ export function resolveTransliterationForLanguage(languageCode: string): Edition
 const TOTAL_QURAN_AYAHS = 6236;
 const CACHE_PREFIX = 'edition:';
 const API_BASE_URL = 'https://api.alquran.cloud/v1';
+export const DEFAULT_FETCH_TIMEOUT_MS = 20_000;
+
+const inFlightDownloads = new Map<string, Promise<StoredEdition>>();
 
 export class EditionValidationError extends Error {
   constructor(message: string) {
@@ -404,43 +407,92 @@ export async function deleteCachedEdition(id: string): Promise<void> {
   await del(`${CACHE_PREFIX}${id}`);
 }
 
+async function downloadAndCacheEdition(
+  id: string,
+  externalSignal?: AbortSignal,
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+): Promise<StoredEdition> {
+  if (externalSignal?.aborted) {
+    throw new EditionNetworkError(`Download aborted for edition ${id}`);
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  try {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}/quran/${encodeURIComponent(id)}`, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+    } catch (err) {
+      if (timedOut) {
+        throw new EditionNetworkError(`Timed out fetching edition ${id} after ${timeoutMs}ms`);
+      }
+      throw new EditionNetworkError(
+        `Failed to fetch edition ${id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    if (!res.ok) {
+      throw new EditionNetworkError(`API request failed with HTTP ${res.status} ${res.statusText}`);
+    }
+
+    let json: unknown;
+    try {
+      json = await res.json();
+    } catch (err) {
+      if (timedOut) {
+        throw new EditionNetworkError(`Timed out reading edition ${id} after ${timeoutMs}ms`);
+      }
+      throw new EditionNetworkError(
+        `Malformed JSON in edition response: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    const validated = validateAndFlattenEdition(json);
+    await set(`${CACHE_PREFIX}${id}`, validated);
+    return validated;
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 export async function fetchAndCacheEdition(
   id: string,
   signal?: AbortSignal,
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
 ): Promise<StoredEdition> {
   const cached = await getCachedEdition(id);
   if (cached) return cached;
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE_URL}/quran/${encodeURIComponent(id)}`, {
-      signal,
-      headers: {
-        Accept: 'application/json',
-      },
-    });
-  } catch (err) {
-    throw new EditionNetworkError(
-      `Failed to fetch edition ${id}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  if (signal) {
+    return downloadAndCacheEdition(id, signal, timeoutMs);
   }
 
-  if (!res.ok) {
-    throw new EditionNetworkError(`API request failed with HTTP ${res.status} ${res.statusText}`);
+  const existing = inFlightDownloads.get(id);
+  if (existing) {
+    return existing;
   }
 
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch (err) {
-    throw new EditionNetworkError(
-      `Malformed JSON in edition response: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-
-  const validated = validateAndFlattenEdition(json);
-  await set(`${CACHE_PREFIX}${id}`, validated);
-  return validated;
+  const pending = downloadAndCacheEdition(id, undefined, timeoutMs).finally(() => {
+    if (inFlightDownloads.get(id) === pending) {
+      inFlightDownloads.delete(id);
+    }
+  });
+  inFlightDownloads.set(id, pending);
+  return pending;
 }
 
 export async function loadActiveEditions(

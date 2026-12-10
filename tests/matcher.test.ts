@@ -141,6 +141,54 @@ describe('QuranMatcher Production Corpus Integration', () => {
     expect(productionMatcher.match('قال')).toBeNull();
   });
 
+  it('rejects repeated single words on cold start without bypassing multi-word Gate 2', () => {
+    expect(productionMatcher.match('الله الله')).toBeNull();
+    productionMatcher.reset();
+    expect(productionMatcher.match('الله الله الله الله')).toBeNull();
+    productionMatcher.reset();
+    expect(productionMatcher.match('الرحمن الرحمن')).toBeNull();
+    productionMatcher.reset();
+    expect(productionMatcher.match('من من من')).toBeNull();
+  });
+
+  it('still discovers a single-word hapax verse when ASR stutters it', () => {
+    const alFajr = productionMatcher.match('والفجر والفجر');
+    expect(alFajr?.surah).toBe(89);
+    expect(alFajr?.ayah).toBe(1);
+  });
+
+  it('does not inflate discovery score when a word repeats in the transcript', () => {
+    const clean = productionMatcher.match('الحمد لله رب العالمين');
+    productionMatcher.reset();
+    const stuttered = productionMatcher.match('الحمد لله لله رب العالمين');
+
+    expect(clean).not.toBeNull();
+    expect(stuttered).not.toBeNull();
+    expect(stuttered?.surah).toBe(clean?.surah);
+    expect(stuttered?.ayah).toBe(clean?.ayah);
+    expect(stuttered?.score).toBeCloseTo(clean?.score ?? 0, 5);
+  });
+
+  it('does not inflate tracking score or trigger false jumps on repeated words in the window', () => {
+    // Lock onto 112:2 (الله الصمد)
+    productionMatcher.match('قل هو الله احد');
+    const m2 = productionMatcher.match('قل هو الله احد الله الصمد');
+    expect(m2?.surah).toBe(112);
+    expect(m2?.ayah).toBe(2);
+
+    // Repeating a shared word ("الله") from the previous verse must not inflate
+    // backward coverage or score to falsely jump back to 112:1.
+    const stuttered = productionMatcher.match('الله الله الله الله الصمد');
+    expect(stuttered?.surah).toBe(112);
+    expect(stuttered?.ayah).toBe(2);
+
+    // Same window length and final token positions without duplicates must yield the exact same score
+    const nonDuplicate = productionMatcher.match('اممم اممم اممم الله الصمد');
+    expect(nonDuplicate?.surah).toBe(112);
+    expect(nonDuplicate?.ayah).toBe(2);
+    expect(stuttered?.score).toBeCloseTo(nonDuplicate?.score ?? 0, 5);
+  });
+
   it('smoothly transitions across adjacent verses sharing identical vocabulary (Al-Fatihah 1:1 -> 1:4)', () => {
     // 1:1 Bismillah
     const m1 = productionMatcher.match('بسم الله الرحمن الرحيم');

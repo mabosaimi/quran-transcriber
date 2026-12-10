@@ -16,7 +16,10 @@ async function getMatcher(): Promise<QuranMatcher> {
       const corpus: QuranVerse[] = await response.json();
       matcher = new QuranMatcher(corpus);
       return matcher;
-    })();
+    })().catch((err) => {
+      matcherInitPromise = null;
+      throw err;
+    });
   }
   return matcherInitPromise;
 }
@@ -40,7 +43,7 @@ let lastEmittedAyahIndex: number | null = null;
 
 const MAX_CONSECUTIVE_NETWORK_ERRORS = 4;
 
-browser.runtime.onMessage.addListener((message: unknown) => {
+browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   if (!isExtensionMessage(message)) return;
 
   if (message.type === MSG.STREAM_ID) {
@@ -49,6 +52,7 @@ browser.runtime.onMessage.addListener((message: unknown) => {
 
   if (message.type === MSG.STOP_CAPTURE) {
     stopCapture();
+    sendResponse({ type: MSG.CAPTURE_STOPPED });
   }
 });
 
