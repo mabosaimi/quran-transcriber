@@ -1,4 +1,4 @@
-# AGENTS.md — Dev Guidelines & Invariants
+# AGENTS.md: Dev Guidelines & Invariants
 
 Operational rules and architectural invariants for agents working in `quran-transcriber`. Keep aligned with the codebase.
 

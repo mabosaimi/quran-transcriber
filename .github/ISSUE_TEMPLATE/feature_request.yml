@@ -1,0 +1,22 @@
+name: Feature or Language Request
+description: Suggest a new feature, translation, Tafsir, or UI language
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Request type
+      options:
+        - New translation / transliteration / Tafsir
+        - New UI language
+        - Feature or UI improvement
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Describe what you would like to add. For a translation or Tafsir, include the Al-Quran Cloud edition ID if you know it.
+    validations:
+      required: true

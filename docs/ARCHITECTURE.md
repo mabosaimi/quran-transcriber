@@ -61,7 +61,7 @@ sequenceDiagram
 ### Offline Editions & Preferences (`lib/editions.ts`, `lib/state.ts`)
 - Curated catalog of 8 translations, 3 transliterations (`en`, `tr`, `ru`), and 3 concise Tafsirs (`ar.muyassar`, `ar.jalalayn`, `id.jalalayn`).
 - `validateAndFlattenEdition()` verifies HTTP 200, 114 Surahs, canonical ayah counts, and exact 6,236-ayah length before caching in IndexedDB (`idb-keyval`, `edition:<id>`).
-- `loadActiveEditions()` reads exclusively from IndexedDB — UI startup makes zero network calls.
+- `loadActiveEditions()` reads exclusively from IndexedDB, so UI startup makes zero network calls.
 - User preferences (active layers, theme, font size, density, UI language, custom `layerOrder`) live in `local:userEditionPreferences` via `wxt/storage`.
 
 ### Side Panel & i18n (`entrypoints/sidepanel/`, `lib/i18n.ts`)
