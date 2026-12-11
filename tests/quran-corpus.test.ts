@@ -6,8 +6,22 @@ import {
   isCorpusLoaded,
   type QuranVerseTuple,
 } from '@/lib/quran-corpus';
-import { SURAHS } from '@/lib/quran-meta';
+import { formatAyahMarker, formatUthmaniForDisplay, SURAHS } from '@/lib/quran-meta';
 import rawQuranCorpus from '@/public/data/quran.json';
+import hafsFontDataUrl from '@/public/fonts/UthmanicHafs1Ver18.woff2?inline';
+
+function decodeDataUrlBytes(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Expected base64 data URL for bundled font');
+  }
+  const binary = atob(dataUrl.slice(commaIdx + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 
 describe('Quran Corpus Accessor (lib/quran-corpus)', () => {
   beforeAll(() => {
@@ -60,5 +74,29 @@ describe('Quran Corpus Accessor (lib/quran-corpus)', () => {
     const surah32 = getSurahVerses(32);
     expect(surah32[14]?.isSajdah).toBe(true); // 32:15
     expect(surah32[13]?.isSajdah).toBe(false); // 32:14
+  });
+
+  it('bundles valid UthmanicHafs1Ver18.woff2 and leaves zero incompatible display codepoints across all 6,236 verses', () => {
+    const bytes = decodeDataUrlBytes(hafsFontDataUrl);
+    const magic = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0);
+    expect(magic).toBe('wOF2');
+
+    // Codepoints that render broken glyphs in KFGQPC HAFS (06DF, 06EB, 06E3) or
+    // KFGQPC-only tanween remappings (0656, 0657, 065E) that would corrupt copy/paste
+    const disallowedInDisplay = new Set([0x06df, 0x06eb, 0x06e3, 0x0656, 0x0657, 0x065e]);
+    const foundBad = new Set<string>();
+
+    for (const [, , uthmani] of rawQuranCorpus as QuranVerseTuple[]) {
+      const displayed = formatUthmaniForDisplay(uthmani);
+      for (const ch of displayed) {
+        const cp = ch.codePointAt(0) ?? 0;
+        if (disallowedInDisplay.has(cp)) {
+          foundBad.add(`U+${cp.toString(16).toUpperCase().padStart(4, '0')}`);
+        }
+      }
+    }
+
+    expect([...foundBad]).toEqual([]);
+    expect(formatAyahMarker(22)).toBe('٢٢');
   });
 });

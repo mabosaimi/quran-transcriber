@@ -15,7 +15,7 @@ A Chrome extension (Manifest V3) that listens to Quran recitation playing in any
   - **3 Transliterations**: English, Türkçe, Русский (auto-paired with your translation language)
   - **3 Concise Tafsirs**: تفسير الميسر, تفسير الجلالين, Bahasa Indonesia Jalalayn, plus direct links to Quran.com
 - **Customizable reading view**: System, Light, Dark, and Sepia themes, English & Arabic UI (instant RTL/LTR), text size scaling, Comfortable/Compact spacing, and drag-and-drop **Verse Card Order**.
-- **Authentic Mushaf typography**: Bundled Uthmani font (`UthmanTN`) with ayah markers (`۝`), Sajdah badges (`۩`), and one-click verse copy.
+- **Authentic Mushaf typography**: Bundled KFGQPC Uthmanic Script HAFS font (`UthmanicHafs1Ver18.woff2`) with Mushaf ayah medallions, Sajdah badges (`۩`), and one-click verse copy.
 
 ## Data & Network Usage
 
@@ -62,6 +62,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to get started, [docs/ARCHITECTURE.md](do
 
 - **[Tanzil Project](https://tanzil.net/)**: Quran text corpus & Surah metadata
 - **[Al-Quran Cloud](https://alquran.cloud/)**: Translation, transliteration, and Tafsir editions
-- **[King Fahd Glorious Quran Printing Complex](https://qurancomplex.gov.sa/)**: Uthmanic font (`UthmanTN`)
+- **[King Fahd Glorious Quran Printing Complex](https://qurancomplex.gov.sa/)**: Uthmanic Script HAFS font (`UthmanicHafs1Ver18`)
 
 Licensed under the [MIT License](LICENSE).

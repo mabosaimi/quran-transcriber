@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatAyahMarker,
+  formatUthmaniForDisplay,
   getSurahMeta,
   isMedinan,
   isSajdah,
@@ -45,12 +46,23 @@ describe('quran-meta', () => {
   });
 
   describe('formatAyahMarker', () => {
-    it('encloses Arabic numerals within ornate Quranic brackets in logical order', () => {
-      expect(formatAyahMarker(1)).toBe('\uFD3F١\uFD3E');
-      expect(formatAyahMarker(286)).toBe('\uFD3F٢٨٦\uFD3E');
-      const marker = formatAyahMarker(5);
-      expect(marker.charCodeAt(0)).toBe(0xfd3f);
-      expect(marker.charCodeAt(marker.length - 1)).toBe(0xfd3e);
+    it('formats Arabic-Indic numerals for native KFGQPC Mushaf rosette rendering', () => {
+      expect(formatAyahMarker(1)).toBe('١');
+      expect(formatAyahMarker(22)).toBe('٢٢');
+      expect(formatAyahMarker(286)).toBe('٢٨٦');
+    });
+  });
+
+  describe('formatUthmaniForDisplay', () => {
+    it('maps standard-Unicode Quranic marks to KFGQPC HAFS display codepoints without corrupting tanween', () => {
+      // Standard Sukun (U+0652) -> Quranic dotless khah (U+06E1); Rounded Zero (U+06DF) -> U+0652
+      expect(formatUthmaniForDisplay('تَجْعَلُوا۟')).toBe('تَجۡعَلُواْ');
+      // 12:11 Ishmam (U+06EB) -> U+06EC
+      expect(formatUthmaniForDisplay('تَأْمَ۫نَّا')).toBe('تَأۡمَ۬نَّا');
+      // 52:37 Small Low Seen (U+06E3) -> U+06DC
+      expect(formatUthmaniForDisplay('ٱلْمُصَۣيْطِرُونَ')).toBe('ٱلۡمُصَۜيۡطِرُونَ');
+      // Preserves Alef Wasla (U+0671) and standard tanween intact
+      expect(formatUthmaniForDisplay('ٱلَّذِى فِرَٰشًا')).toBe('ٱلَّذِى فِرَٰشًا');
     });
   });
 

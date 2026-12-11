@@ -179,9 +179,25 @@ export function toArabicNumerals(num: number): string {
   return result;
 }
 
+const KFGQPC_DISPLAY_MAP: Readonly<Record<string, string>> = {
+  '\u0652': '\u06E1', // Standard Sukun -> Quranic dotless head of khah
+  '\u06DF': '\u0652', // Small High Rounded Zero -> KFGQPC silent zero
+  '\u06EB': '\u06EC', // 12:11 Ishmam mark -> KFGQPC mark
+  '\u06E3': '\u06DC', // 52:37 Small Low Seen -> KFGQPC Small Seen
+};
+
+/**
+ * Adapts standard-Unicode (Tanzil) Uthmani text for rendering with KFGQPC
+ * Uthmanic Script HAFS (UthmanicHafs1Ver18.woff2), keeping canonical corpus
+ * and clipboard text in standard Unicode.
+ */
+export function formatUthmaniForDisplay(text: string): string {
+  return text.replace(/[\u0652\u06DF\u06EB\u06E3]/g, (ch) => KFGQPC_DISPLAY_MAP[ch] ?? ch);
+}
+
 export function formatAyahMarker(ayahNumber: number): string {
-  // \uFD3F (﴿) opens and \uFD3E (﴾) closes in RTL; neither bidi-mirrors
-  return `\uFD3F${toArabicNumerals(ayahNumber)}\uFD3E`;
+  // UthmanicHafs1Ver18 renders Arabic-Indic numerals directly inside the Mushaf rosette medallion
+  return toArabicNumerals(ayahNumber);
 }
 
 export const SAJDAH_AYAHS: ReadonlySet<string> = new Set([

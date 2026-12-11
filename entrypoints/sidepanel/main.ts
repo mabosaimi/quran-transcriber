@@ -34,7 +34,12 @@ import {
   isCorpusLoaded,
   type QuranVerseTuple,
 } from '@/lib/quran-corpus';
-import { SURAHS, type SurahMeta, toArabicNumerals } from '@/lib/quran-meta';
+import {
+  formatUthmaniForDisplay,
+  SURAHS,
+  type SurahMeta,
+  toArabicNumerals,
+} from '@/lib/quran-meta';
 import {
   type AppTheme,
   type ArabicFontSize,
@@ -898,7 +903,7 @@ function buildCardBody(
         : 'ayah-card__text';
       p.setAttribute('dir', 'rtl');
       p.setAttribute('lang', 'ar');
-      p.textContent = `${ayah.uthmani}\u00A0${ayah.ayahMarker}`.trim();
+      p.textContent = `${formatUthmaniForDisplay(ayah.uthmani)}\u00A0${ayah.ayahMarker}`.trim();
       body.appendChild(p);
       hasPrecedingContent = true;
     } else if (layer === 'transliteration') {
@@ -1266,7 +1271,7 @@ function renderSurahFeed(
     basmalahEl.className = 'surah-basmalah';
     basmalahEl.setAttribute('dir', 'rtl');
     basmalahEl.setAttribute('lang', 'ar');
-    basmalahEl.textContent = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
+    basmalahEl.textContent = formatUthmaniForDisplay('بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ');
     fragment.appendChild(basmalahEl);
   }
 
