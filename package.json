@@ -1,6 +1,6 @@
 {
   "name": "quran-transcriber",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Follow along with Quran recitations via real-time Arabic speech recognition",
   "private": true,
   "license": "MIT",
