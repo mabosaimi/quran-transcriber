@@ -1,6 +1,6 @@
 @font-face {
-  font-family: "Uthmanic";
-  src: url("/fonts/UthmanTN_v2-0.ttf") format("truetype");
+  font-family: "UthmanicHafs";
+  src: url("/fonts/UthmanicHafs1Ver18.woff2") format("woff2");
   font-display: swap;
   font-weight: normal;
   font-style: normal;
@@ -26,7 +26,7 @@
   --color-warning-border: #fcd34d;
   --radius: 8px;
   --radius-card: 12px;
-  --font-mushaf: "Uthmanic", "Amiri", "Traditional Arabic", serif;
+  --font-mushaf: "UthmanicHafs", "Amiri", "Traditional Arabic", serif;
 
   /* Typography variables */
   --font-size-arabic: 26px;

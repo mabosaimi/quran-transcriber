@@ -32,7 +32,7 @@ pnpm build      # WXT MV3 production build
 ## 3. Key Implementation Notes
 
 - **Audio & NLP**: Keep the `recognition.onresult` buffer bounded to 2–3 segments so `matcher.match()` stays sub-millisecond on the Blink thread. Emit only `MSG.AYAH_MATCH` and error states across IPC (not raw interim transcripts).
-- **Typography & Endonyms**: Render Quranic Arabic with `--font-mushaf` (`UthmanTN_v2-0.ttf`, `liga 1`, `calt 1`). Display language names in their native script via `getLanguageEndonym()`.
+- **Typography & Endonyms**: Render Quranic Arabic with `--font-mushaf` (`UthmanicHafs1Ver18.woff2`, `liga 1`, `calt 1`) via `formatUthmaniForDisplay()` while keeping clipboard copy in standard Unicode. Display language names in their native script via `getLanguageEndonym()`.
 - **Instant Locale Switches**: Wrap `dir`/`lang` flips in `withInstantLayoutChange()` (`.no-transitions`) and run all DOM updates synchronously before persisting to `wxt/storage`.
 - **Edition Validation**: All downloaded editions must pass `validateAndFlattenEdition()` (HTTP 200, 114 Surahs, exact ayah counts, 6,236 total ayahs).
 
@@ -51,4 +51,4 @@ pnpm build      # WXT MV3 production build
 | `lib/i18n.ts` | Runtime `en`/`ar` localization, DOM walker, Arabic pluralization (*Tamyīz al-'Adad*) |
 | `lib/state.ts` | `wxt/storage` items & `CardLayer` order normalization |
 | `lib/messages.ts` | Inter-context message contracts |
-| `public/` | `data/quran.json`, `fonts/UthmanTN_v2-0.ttf`, `icon/{16,32,48,128}.png`, `_locales/{en,ar}/` |
+| `public/` | `data/quran.json`, `fonts/UthmanicHafs1Ver18.woff2`, `icon/{16,32,48,128}.png`, `_locales/{en,ar}/` |
